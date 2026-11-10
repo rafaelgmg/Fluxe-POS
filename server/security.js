@@ -16,14 +16,17 @@ function createApiGuard({ getClient, getOrgId }) {
       if (error || !data?.user) return res.status(401).json({ error: 'Invalid or expired session' })
       const metadata = data.user.app_metadata || {}
       if (metadata.org_id !== configuredOrg) return res.status(403).json({ error: 'Organization access denied' })
-      req.auth = { userId: data.user.id, orgId: configuredOrg, role: metadata.backend_role }
+      req.auth = { userId: data.user.id, orgId: configuredOrg, role: metadata.backend_role, crmMessaging: metadata.crm_messaging === true }
       const body = req.body || {}
       if (body.orgId && body.orgId !== configuredOrg) return res.status(403).json({ error: 'Organization mismatch' })
       // Legacy JSON storage and templates are not tenant-aware. Keep this deployment
       // pinned to ONE organization until the persistent queue migration is complete.
       const receiptCheck = req.method === 'POST' && ['/receipts/authorize', '/receipts/requests', '/receipts/send'].includes(req.path)
       const receiptStatus = req.method === 'GET' && /^\/receipts\/requests\/[0-9a-f-]{36}$/i.test(req.path)
-      if (req.path !== '/status' && !receiptCheck && !receiptStatus && req.auth.role !== 'admin') {
+      const chatRoute = (req.method === 'GET' && (req.path === '/crm/config' || /^\/crm\/requests\/[0-9a-f-]{36}$/i.test(req.path))) ||
+        (req.method === 'POST' && req.path === '/crm/messages')
+      if (chatRoute && !require('./crmChat').canChat(req.auth)) return res.status(403).json({ error: 'CRM messaging permission required' })
+      if (req.path !== '/status' && !receiptCheck && !receiptStatus && !chatRoute && req.auth.role !== 'admin') {
         return res.status(403).json({ error: 'Backend administrator permission required' })
       }
       for (const [field, table] of [['supabaseId', 'customers'], ['locationId', 'locations']]) {

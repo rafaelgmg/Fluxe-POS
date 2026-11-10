@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test security.test.js localDrawer.test.js receiptAuthorization.test.js receiptQueue.test.js receiptStatus.test.js receiptWorker.test.js",
+    "test": "node --test security.test.js localDrawer.test.js receiptAuthorization.test.js receiptQueue.test.js receiptStatus.test.js receiptWorker.test.js crmChat.test.js",
     "receipt:release-test": "node releaseReceiptTest.js"
   },
   "dependencies": {

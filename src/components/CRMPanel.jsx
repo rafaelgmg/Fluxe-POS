@@ -102,6 +102,7 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
   // SMS history
   const [msgHistory,    setMsgHistory]    = useState(null)  // null = not loaded
   const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
   const [consentStatus,  setConsentStatus]  = useState(customer.smsConsentStatus || 'unknown')
   const [consentUpdating, setConsentUpdating] = useState(false)
 
@@ -116,7 +117,7 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
     setHistoryLoading(true)
     onGetSMSHistory(customer)
       .then(rows => setMsgHistory(rows))
-      .catch(() => setMsgHistory([]))
+      .catch(() => setHistoryError('Unable to load messages. Please refresh history.'))
       .finally(() => setHistoryLoading(false))
   }, [activeTab]) // eslint-disable-line
 
@@ -182,12 +183,12 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
         ok:   true,
         text: isDryRun
           ? 'Sent (dry-run — add Twilio credentials to server/.env to send real SMS)'
-          : `Sent ✓  SID: ${result.sid}`,
+          : result.queued ? `Message recorded — ${result.status}. Refresh history to check delivery.` : `Sent ✓  SID: ${result.sid}`,
       })
       setSmsText('')
       // Optimistically add to history
       setMsgHistory(prev => prev ? [
-        { id: result.sid, direction: 'outbound', channel: smsChannel,
+        { id: result.id || result.sid, direction: 'outbound', channel: smsChannel,
           body: result.body || smsText.trim(), status: result.status || 'sent',
           createdAt: new Date().toISOString() },
         ...prev,
@@ -741,6 +742,13 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
                 <p style={{ color: '#415569', fontSize: 10, fontWeight: 700, letterSpacing: 1, marginBottom: 8 }}>
                   MESSAGE HISTORY
                 </p>
+                <button disabled={historyLoading || !onGetSMSHistory} onClick={async () => {
+                  setHistoryLoading(true); setHistoryError('')
+                  try { setMsgHistory(await onGetSMSHistory(customer)) }
+                  catch { setHistoryError('Unable to load messages. Try again.') }
+                  finally { setHistoryLoading(false) }
+                }} style={{ marginBottom: 10, cursor: 'pointer' }}>Refresh messages</button>
+                {historyError && <p role="alert" style={{ color: '#ef4444', fontSize: 12 }}>{historyError}</p>}
                 {historyLoading && (
                   <p style={{ color: '#415569', fontSize: 12, textAlign: 'center' }}>Loading…</p>
                 )}
@@ -758,6 +766,7 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
                         maxWidth: '90%',
                       }}>
                         <p style={{ color: '#f1f5f9', lineHeight: 1.5 }}>{m.body}</p>
+                        {m.media?.length > 0 && <p style={{ color: '#94a3b8', fontSize: 11 }}>{m.media.length} attachment(s) received — preview not available yet</p>}
                         <div style={{ display: 'flex', gap: 8, marginTop: 4, alignItems: 'center' }}>
                           <span style={{ color: '#415569', fontSize: 10 }}>
                             {m.direction === 'inbound' ? '← Customer' : '→ Sent'}
@@ -1061,6 +1070,7 @@ export default function CRMPanel({ customers, serverOnline, onSendSMS, onGetSMSH
         {/* Detail panel */}
         {selected ? (
           <CustomerDetail
+            key={selected.id}
             customer={selected}
             onClose={() => setSelected(null)}
             onSendSMS={serverOnline ? onSendSMS : null}

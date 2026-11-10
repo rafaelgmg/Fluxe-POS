@@ -47,6 +47,13 @@ test('kiosk may request receipt delivery only with verified same-organization id
   assert.equal((await run({ role: 'machine', path: '/receipts/send', org: OTHER })).res.code, 403)
   assert.equal((await run({ role: 'machine', path: '/receipts/send', body: { orgId: OTHER } })).res.code, 403)
 })
+
+test('CRM agent can enqueue chat but cannot administer campaigns; machine PIN alone grants no chat access',async()=>{
+  assert.equal((await run({role:'crm_agent',path:'/crm/messages'})).called,true)
+  assert.equal((await run({role:'crm_agent',path:'/sms/send'})).res.code,403)
+  assert.equal((await run({role:'machine',path:'/crm/messages'})).res.code,403)
+  assert.equal((await run({role:'crm_agent',path:'/crm/messages',org:OTHER})).res.code,403)
+})
 test('customer and location lookups enforce organization ownership', async () => {
   const r = await run({ body: { supabaseId: OTHER, locationId: OTHER } })
   assert.equal(r.called, true)

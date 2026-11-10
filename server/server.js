@@ -97,8 +97,20 @@ require('./localDrawer').registerLocalDrawer(app, HOST)
 
 const apiGuard = createApiGuard({ getClient: sbClient.getClient, getOrgId: () => process.env.ORG_ID })
 app.use('/api', (req, res, next) => {
-  if (req.method === 'POST' && req.path === '/webhooks/twilio/sms') return next()
+  if (req.method === 'POST' && ['/webhooks/twilio/sms','/webhooks/twilio/chat-status'].includes(req.path)) return next()
   return apiGuard(req, res, next)
+})
+
+const crmChat = require('./crmChat')
+const crmHandlers = crmChat.createHandlers({ getClient: sbClient.getClient,
+  getConfig: () => crmChat.config(process.env), validateRequest: require('twilio').validateRequest })
+app.get('/api/crm/config', crmHandlers.capabilities)
+app.post('/api/crm/messages', crmHandlers.enqueue)
+app.get('/api/crm/requests/:key', crmHandlers.requestStatus)
+app.post('/api/webhooks/twilio/chat-status', express.urlencoded({ extended: false }), crmHandlers.status)
+app.post('/api/webhooks/twilio/sms', express.urlencoded({ extended: false }), (req,res,next) => {
+  if (process.env.CRM_CHAT_ENABLED === 'true') return crmHandlers.inbound(req,res)
+  return next()
 })
 
 app.post('/api/receipts/authorize', require('./receiptAuthorization').createReceiptAuthorization({ getClient: sbClient.getClient }))
@@ -195,6 +207,10 @@ app.post('/api/customers/upsert', async (req, res) => {
 //   // legacy fallback: customerId (looks up from JSON db)
 // }
 app.post('/api/sms/send', async (req, res) => {
+  // Old browser tabs must not bypass the persistent chat queue after activation.
+  if (process.env.CRM_CHAT_ENABLED === 'true' && !req.body?.raw) {
+    return res.status(409).json({ error: 'Refresh Fluxe to use the persistent CRM messaging flow.' })
+  }
   const {
     phone, firstName, message, channel = 'sms',
     supabaseId, orgId, locationId,
@@ -540,4 +556,5 @@ app.listen(PORT, HOST, () => {
 
   scheduler.start()
   require('./receiptWorker').startReceiptWorker(process.env, sbClient.getClient)
+  crmChat.startWorker(process.env, sbClient.getClient)
 })

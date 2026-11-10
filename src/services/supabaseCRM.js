@@ -263,7 +263,7 @@ export async function fetchMessageHistory(supabaseCustomerId) {
   if (!_url() || !_key() || !supabaseCustomerId) return []
   try {
     const rows = await restGet(
-      `/customer_messages?customer_id=eq.${supabaseCustomerId}&order=created_at.desc&limit=50`
+      `/customer_messages?customer_id=eq.${supabaseCustomerId}&order=created_at.desc,id.desc&limit=50`
     )
     return rows.map(r => ({
       id:        r.id,
@@ -273,9 +273,10 @@ export async function fetchMessageHistory(supabaseCustomerId) {
       status:    r.status,
       twilioSid: r.twilio_message_sid,
       createdAt: r.created_at,
+      media:     r.media || [],
     }))
   } catch {
-    return []
+    throw new Error('Unable to load message history')
   }
 }
 

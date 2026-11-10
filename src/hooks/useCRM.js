@@ -1,4 +1,5 @@
 import { backendFetch } from '../services/backendApi'
+import { queueChatMessage } from '../services/crmMessaging'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { loadCRM, saveCRM } from '../utils/crmStorage'
 import { localId } from '../domain/utils/ids'
@@ -521,6 +522,16 @@ export function useCRM(posSession = null, currentUser = null) {
 
   // customer — full customer object (needs .phone, .firstName, .supabaseId)
   const sendManualSMS = useCallback(async (customer, message, channel = 'sms') => {
+    const capabilities = await backendFetch('/api/crm/config')
+    if (!capabilities.ok) throw new Error('CRM messaging permission or configuration unavailable. Contact an administrator.')
+    const chat = await capabilities.json()
+    if (chat.enabled === true) {
+      if (channel !== 'sms') throw new Error('The new CRM messaging flow currently supports SMS only.')
+      if (!chat.sendingEnabled) throw new Error('CRM sending is disabled. No message was queued.')
+      if (!customer.supabaseId) throw new Error('Save this customer to the server before sending.')
+      return queueChatMessage(customer.supabaseId,message,posSession?.orgId)
+    }
+    if (chat.enabled !== false) throw new Error('Unable to confirm CRM messaging configuration.')
     const res = await backendFetch('/api/sms/send', {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
