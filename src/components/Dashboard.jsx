@@ -1,3 +1,4 @@
+import { businessDayStart, businessDayEnd, BUSINESS_TIME_ZONE } from '../utils/businessDate'
 ﻿import { useState, useMemo, useCallback, useEffect } from 'react'
 import { LOCATIONS_CFG, RETAIL_LOCATIONS } from '../config/branding'
 import { fetchTodayClockRecords } from '../services/supabaseRead'
@@ -23,14 +24,14 @@ const fmtN = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximu
 
 function fmtTime(iso) {
   if (!iso) return '—'
-  return new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+  return new Date(iso).toLocaleTimeString('en-US', { timeZone: BUSINESS_TIME_ZONE, hour: '2-digit', minute: '2-digit' })
 }
 
 function fmtDateTime(iso) {
   if (!iso) return '—'
   const d = new Date(iso)
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' ' +
-    d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+  return d.toLocaleDateString('en-US', { timeZone: BUSINESS_TIME_ZONE, month: 'short', day: 'numeric' }) + ' ' +
+    d.toLocaleTimeString('en-US', { timeZone: BUSINESS_TIME_ZONE, hour: '2-digit', minute: '2-digit' })
 }
 
 const METHOD_COLOR = { cash: '#22c55e', card: '#3b82f6', external: '#8b5cf6', check: '#f59e0b' }
@@ -147,8 +148,8 @@ export default function Dashboard({ onClose, sales = [] }) {
   const { from, to } = useMemo(() => {
     if (preset === 'custom') {
       return {
-        from: customFrom ? new Date(customFrom + 'T00:00:00') : null,
-        to:   customTo   ? new Date(customTo   + 'T23:59:59') : null,
+        from: customFrom ? businessDayStart(customFrom) : null,
+        to:   customTo   ? businessDayEnd(customTo) : null,
       }
     }
     return buildPreset(preset)
@@ -219,6 +220,7 @@ export default function Dashboard({ onClose, sales = [] }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ fontSize: 18 }}>📈</span>
           <span style={{ color: TEXT, fontWeight: 800, fontSize: 16 }}>Dashboard</span>
+          <span style={{ color: MUTED, fontSize: 11 }}>Las Vegas time</span>
         </div>
 
         {/* Date presets */}

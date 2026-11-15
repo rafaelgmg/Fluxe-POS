@@ -1,3 +1,4 @@
+import { businessDateKey, businessDayStart, businessDayEnd, businessRange, BUSINESS_TIME_ZONE } from '../utils/businessDate'
 /**
  * Dashboard — mobile-first owner dashboard at /dashboard.
  * PIN protected (VITE_DASHBOARD_PIN, default 1234). Auto-refresh 15s.
@@ -31,13 +32,6 @@ function saveAuth() {
 }
 
 // ── Date range helpers ────────────────────────────────────────────────────────
-function dayStart(d = new Date()) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate())
-}
-function dayEnd(d = new Date()) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
-}
-
 const PRESETS = [
   { id: 'today',     label: 'Today' },
   { id: 'yesterday', label: 'Yesterday' },
@@ -47,19 +41,14 @@ const PRESETS = [
 ]
 
 function rangeForPreset(id) {
-  const now = new Date()
-  switch (id) {
-    case 'today':     return { start: dayStart(),              end: dayEnd() }
-    case 'yesterday': return { start: dayStart(new Date(now - 86400000)), end: dayStart() }
-    case '7d':        return { start: dayStart(new Date(now - 6 * 86400000)), end: dayEnd() }
-    case 'mtd':       return { start: new Date(now.getFullYear(), now.getMonth(), 1), end: dayEnd() }
-    default:          return null
-  }
+  if (!['today', 'yesterday', '7d', 'mtd'].includes(id)) return null
+  const { from, to } = businessRange(id)
+  return { start: from, end: to }
 }
 
 function presetLabel(id, custom) {
   if (id === 'custom' && custom.start && custom.end) {
-    const fmt = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+    const fmt = d => d.toLocaleDateString('en-US', { timeZone: BUSINESS_TIME_ZONE, month: 'short', day: 'numeric' })
     return `${fmt(custom.start)} – ${fmt(custom.end)}`
   }
   return PRESETS.find(p => p.id === id)?.label || id
@@ -77,9 +66,9 @@ function timeAgo(date) {
   return `${Math.floor(s / 60)}m ago`
 }
 
-function fmtTime(ts)  { return new Date(ts).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) }
+function fmtTime(ts)  { return new Date(ts).toLocaleTimeString('en-US', { timeZone: BUSINESS_TIME_ZONE, hour: '2-digit', minute: '2-digit' }) }
 function fmtHour(h)   { if (h === 0) return '12 AM'; if (h < 12) return `${h} AM`; if (h === 12) return '12 PM'; return `${h - 12} PM` }
-function toInputDate(d) { return d.toISOString().slice(0, 10) }
+function toInputDate(d) { return businessDateKey(d) }
 
 function formatSaleText(sale) {
   const name     = sale.employee || sale.employeeName || (sale.employees?.[0]?.name) || '—'
@@ -193,8 +182,8 @@ function DateFilterBar({ preset, custom, onPreset, onCustom, locations = [], loc
 
   const applyCustom = () => {
     if (!localStart || !localEnd) return
-    const s = new Date(localStart + 'T00:00:00')
-    const e = new Date(localEnd   + 'T23:59:59')
+    const s = businessDayStart(localStart)
+    const e = businessDayEnd(localEnd)
     if (s > e) return
     onCustom(s, e)
     setShowCustom(false)
@@ -463,7 +452,7 @@ function LeadsModal({ leads, onClose }) {
   const fmtDate = ts => {
     if (!ts) return '—'
     const d = new Date(ts)
-    return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    return d.toLocaleString('en-US', { timeZone: BUSINESS_TIME_ZONE, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   }
 
   return (
@@ -1157,6 +1146,7 @@ export default function Dashboard() {
         }}>
           <div>
             <div style={{ fontSize: 16, fontWeight: 800, color: C.text }}>Fluxe Dashboard</div>
+            <div style={{ fontSize: 11, color: C.muted }}>Las Vegas time</div>
             <div style={{ fontSize: 11, color: C.muted, marginTop: 1 }}>
               {loading ? '⟳ Refreshing…' : fetchedAt ? `Updated ${timeAgo(fetchedAt)}` : 'Loading…'}
             </div>

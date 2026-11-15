@@ -9,26 +9,9 @@
 
 // ── Date preset builders ──────────────────────────────────────────────────────
 
-export function buildPreset(key) {
-  const now   = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const eod   = new Date(today.getTime() + 86_400_000 - 1)   // 23:59:59.999
+import { businessRange, businessDateKey } from '../utils/businessDate'
 
-  switch (key) {
-    case 'today':
-      return { from: today, to: eod }
-    case 'yesterday': {
-      const y = new Date(today.getTime() - 86_400_000)
-      return { from: y, to: new Date(today.getTime() - 1) }
-    }
-    case 'week':
-      return { from: new Date(today.getTime() - 6 * 86_400_000), to: eod }
-    case 'month':
-      return { from: new Date(now.getFullYear(), now.getMonth(), 1), to: eod }
-    default:
-      return { from: today, to: eod }
-  }
-}
+export function buildPreset(key) { return businessRange(key) }
 
 // ── Filtering ─────────────────────────────────────────────────────────────────
 
@@ -143,9 +126,9 @@ export function byPaymentMethod(sales) {
  * @param {string|null} locationName — when set, filters to that location only
  */
 export function whoIsAtWork(records = [], locationName = null) {
-  const today = new Date().toDateString()
+  const today = businessDateKey()
   return records.filter(r => {
-    if (new Date(r.clockIn).toDateString() !== today) return false
+    if (businessDateKey(r.clockIn) !== today) return false
     if (r.clockOut) return false
     if (locationName && r.location && r.location !== locationName) return false
     return true

@@ -1,4 +1,5 @@
 import { fetchSalesPages } from './salesPagination'
+import { businessDayStart } from '../utils/businessDate'
 /**
  * supabaseRead.js — Phase 1: read-only Supabase integration.
  *
@@ -496,7 +497,7 @@ export async function fetchClockRecordsByEmployee({ employeeName, from, to }) {
 /**
  * Fetch today's clock records for the org (all locations).
  * Returns normalized frontend objects or null on failure.
- * Filtered server-side to clock_in >= start of today (UTC midnight).
+ * Filtered server-side to clock_in >= start of today in Las Vegas.
  *
  * @returns {Promise<Array<{ id, employee, location, clockIn, clockOut }> | null>}
  */
@@ -504,8 +505,7 @@ export async function fetchTodayClockRecords() {
   if (!isSupabaseConfigured()) return null
   try {
     const orgId    = await getOrgId()
-    const today    = new Date()
-    today.setHours(0, 0, 0, 0)
+    const today    = businessDayStart()
     const todayISO = today.toISOString()
 
     const rows = await sbFetch(

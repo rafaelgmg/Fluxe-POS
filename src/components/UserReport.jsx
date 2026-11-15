@@ -11,7 +11,7 @@ import { getDayBonusResult, calcFinalDailyPay } from '../utils/bonusEngine'
 import { setManualBonus } from '../utils/bonusStorage'
 import { loadUsers } from '../utils/usersStorage'
 import { calcDayCompetitionBonus } from '../utils/competitionBonusEngine'
-import { localDateKey } from '../utils/dateUtils'
+import { businessDateKey as localDateKey, businessDayStart, businessDayEnd, BUSINESS_TIME_ZONE } from '../utils/businessDate'
 import { fetchClockRecordsByEmployee, fetchSalesInRange } from '../services/supabaseRead'
 import { fetchBonusRules }             from '../services/supabaseBonusRules'
 import { loadLocationConfig, resolveSpareRateForDay } from '../utils/locationConfig'
@@ -36,13 +36,13 @@ const DIM    = 'var(--c-text-sub)'
 const fmt$ = (n) => `$${(n || 0).toFixed(2)}`
 
 const fmtDateTime = (ts) =>
-  new Date(ts).toLocaleString('en-US', {
+  new Date(ts).toLocaleString('en-US', { timeZone: BUSINESS_TIME_ZONE,
     month: 'numeric', day: 'numeric', year: '2-digit',
     hour: '2-digit', minute: '2-digit', hour12: true,
   })
 
 const fmtDateOnly = (ts) =>
-  new Date(ts).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' })
+  new Date(ts).toLocaleDateString('en-US', { timeZone: BUSINESS_TIME_ZONE, month: 'numeric', day: 'numeric' })
 
 const toLocalInputVal = (ts) => {
   const d = new Date(ts)
@@ -50,20 +50,13 @@ const toLocalInputVal = (ts) => {
   return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-// localDateKey imported from dateUtils — see src/utils/dateUtils.js
+// Reporting days always follow Las Vegas, including commission and bonus buckets.
 function localDateStr(d = new Date()) {
   return localDateKey(d)
 }
 
-/**
- * Parseia "YYYY-MM-DD" como meia-noite LOCAL (não UTC).
- * new Date("2026-04-08") parseia como UTC midnight = April 7, 5PM PDT.
- * new Date(2026, 3, 8) parseia como LOCAL midnight = April 8, 12AM PDT. ✓
- */
-function parseLocalDate(str) {
-  const [y, m, d] = str.split('-').map(Number)
-  return new Date(y, m - 1, d)
-}
+// Calendar inputs are interpreted in the stores' timezone.
+const parseLocalDate = businessDayStart
 
 
 // ─── PIN Gate ─────────────────────────────────────────────────────────────────
@@ -564,7 +557,7 @@ function InvoiceDetailModal({ invoice: initialInvoice, onClose, updateSale, void
               background: 'rgba(245,158,11,0.07)', border: '1px solid rgba(245,158,11,0.2)',
               borderRadius: 8, padding: '12px 16px', display: 'flex', gap: 10, alignItems: 'center',
             }}>
-              <span style={{ color: AMBER, fontSize: 12, fontWeight: 600 }}>📅 New date/time:</span>
+              <span style={{ color: AMBER, fontSize: 12, fontWeight: 600 }}>📅 New date/time (device time):</span>
               <input
                 type="datetime-local" value={newDate} onChange={e => setNewDate(e.target.value)}
                 style={{
@@ -599,7 +592,7 @@ function InvoiceDetailModal({ invoice: initialInvoice, onClose, updateSale, void
                       {r.items?.length || 0} item{(r.items?.length || 0) !== 1 ? 's' : ''} · {r.refundMethod}
                     </p>
                     <p style={{ color: MUTED, fontSize: 11 }}>
-                      {r.timestamp ? new Date(r.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}
+                      {r.timestamp ? new Date(r.timestamp).toLocaleDateString('en-US', { timeZone: BUSINESS_TIME_ZONE, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}
                       {r.authorizedBy ? ` · Auth: ${r.authorizedBy}` : ''}
                     </p>
                   </div>
@@ -808,8 +801,7 @@ export default function UserReport({ onClose, sales: liveSales = [], updateSale,
     fetchBonusRules().then(rules => { if (rules) setBonusVersion(v => v + 1) })
   }, [])
   const [fromDate, setFromDate] = useState(() => {
-    const d = new Date(); d.setDate(1)
-    return localDateStr(d)          // primeiro dia do mês em horário local
+    return localDateStr().slice(0, 7) + '-01'          // primeiro dia do mês em horário local
   })
   const [toDate, setToDate] = useState(() => localDateStr()) // hoje em horário local
 
@@ -821,8 +813,7 @@ export default function UserReport({ onClose, sales: liveSales = [], updateSale,
     let active = true
     if (demo || !unlockedEmployee) return
     const from = parseLocalDate(fromDate)
-    const to = parseLocalDate(toDate)
-    to.setHours(23, 59, 59, 999)
+    const to = businessDayEnd(toDate)
     if (!Number.isFinite(+from) || !Number.isFinite(+to) || from > to) {
       setHistory({ key: historyKey, rows: [], loading: false, error: 'Select a valid date range.' })
       return
@@ -842,7 +833,7 @@ export default function UserReport({ onClose, sales: liveSales = [], updateSale,
   const employeeSales = useMemo(() => {
     if (!unlockedEmployee) return []
     const from = parseLocalDate(fromDate)                          // meia-noite local do dia inicial
-    const to   = parseLocalDate(toDate); to.setHours(23, 59, 59, 999) // 23:59:59 local do dia final
+    const to   = businessDayEnd(toDate) // 23:59:59 local do dia final
     const name = selectedName || unlockedEmployee.name
     return sales.filter(s => {
       const d = new Date(s.timestamp)
@@ -857,7 +848,7 @@ export default function UserReport({ onClose, sales: liveSales = [], updateSale,
     const empName = selectedName || unlockedEmployee?.name
     if (!empName) { setClockRecords([]); return }
     const from = parseLocalDate(fromDate)
-    const to   = parseLocalDate(toDate); to.setHours(23, 59, 59, 999)
+    const to   = businessDayEnd(toDate)
     fetchClockRecordsByEmployee({ employeeName: empName, from, to })
       .then(records => { if (records !== null) setClockRecords(records) })
   }, [selectedName, unlockedEmployee, fromDate, toDate]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -906,7 +897,7 @@ export default function UserReport({ onClose, sales: liveSales = [], updateSale,
     const ensureDay = (key, ts) => {
       if (!map[key]) map[key] = {
         dateKey:       key,
-        displayDate:   new Date(ts).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', year: '2-digit' }),
+        displayDate:   new Date(ts).toLocaleDateString('en-US', { timeZone: BUSINESS_TIME_ZONE, month: 'numeric', day: 'numeric', year: '2-digit' }),
         location:      locationMap[key] || '',
         salesTotal:    0, salesCount: 0, salesComm: 0,
         refundsTotal:  0, refundsCount: 0,
@@ -936,7 +927,7 @@ export default function UserReport({ onClose, sales: liveSales = [], updateSale,
     // Include days that have clock records but no sales within the period
     Object.keys(hoursMap).forEach(key => {
       if (!map[key]) {
-        const ts = new Date(key + 'T12:00:00').toISOString()
+        const ts = businessDayStart(key).toISOString()
         ensureDay(key, ts)
       }
     })
@@ -1070,7 +1061,7 @@ export default function UserReport({ onClose, sales: liveSales = [], updateSale,
   }
 
   const fmtTime = (iso) =>
-    new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+    new Date(iso).toLocaleTimeString('en-US', { timeZone: BUSINESS_TIME_ZONE, hour: '2-digit', minute: '2-digit' })
 
   // ── Spare per invoice ──────────────────────────────────────────────────────
   const spareInvoices = useMemo(() =>
@@ -1086,7 +1077,7 @@ export default function UserReport({ onClose, sales: liveSales = [], updateSale,
     if (!empName) return []
 
     const from = parseLocalDate(fromDate)
-    const to   = parseLocalDate(toDate); to.setHours(23, 59, 59, 999)
+    const to   = businessDayEnd(toDate)
 
     const allCustomers = loadCRM().filter(c => !c.archived)
 
@@ -1248,7 +1239,7 @@ export default function UserReport({ onClose, sales: liveSales = [], updateSale,
             }}>{unlockedEmployee?.name}</span>
           )}
 
-          <span style={{ color: MUTED, fontSize: 11 }}>From</span>
+          <span style={{ color: MUTED, fontSize: 11 }}>Las Vegas time · From</span>
           <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)}
             style={{ padding: '5px 8px', background: BG, border: `1px solid ${BORDER}`, borderRadius: 4, color: TEXT, fontSize: 12 }} />
           <span style={{ color: MUTED, fontSize: 11 }}>To</span>
@@ -1610,7 +1601,7 @@ export default function UserReport({ onClose, sales: liveSales = [], updateSale,
                             border: `1px solid ${tierColor(info.rate)}50`,
                             color: tierColor(info.rate),
                           }}>
-                            {new Date(date + 'T12:00:00').toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' })}
+                            {businessDayStart(date).toLocaleDateString('en-US', { timeZone: BUSINESS_TIME_ZONE, month: 'numeric', day: 'numeric' })}
                             {' · '}{info.label}{' · '}{fmt$(info.subtotal)}
                           </span>
                         ))}
@@ -1824,7 +1815,7 @@ export default function UserReport({ onClose, sales: liveSales = [], updateSale,
                               background: i % 2 === 0 ? 'transparent' : 'var(--c-bg-stripe)',
                             }}>
                               <td style={{ padding: '9px 12px', color: DIM, fontSize: 12 }}>
-                                {new Date(r.clockIn).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' })}
+                                {new Date(r.clockIn).toLocaleDateString('en-US', { timeZone: BUSINESS_TIME_ZONE, month: 'numeric', day: 'numeric' })}
                               </td>
                               <td style={{ padding: '9px 12px', color: GREEN, fontSize: 13, fontWeight: 600 }}>{fmtTime(r.clockIn)}</td>
                               <td style={{ padding: '9px 12px', color: r.clockOut ? DIM : AMBER, fontSize: 12 }}>

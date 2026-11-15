@@ -1,3 +1,4 @@
+import { businessHour } from '../utils/businessDate'
 /**
  * supabaseDashboard.js — Data layer for the /dashboard page.
  */
@@ -256,7 +257,7 @@ export function computeMetrics(sales) {
       payMap[m] = (payMap[m] || 0) + (p.amount || 0)
     }
 
-    byHour[new Date(s.timestamp).getHours()] += amt
+    byHour[businessHour(s.timestamp)] += amt
 
     for (const item of (s.items || [])) {
       const name = item.name || 'Unknown'
