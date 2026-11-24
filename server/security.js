@@ -16,7 +16,7 @@ function createApiGuard({ getClient, getOrgId }) {
       if (error || !data?.user) return res.status(401).json({ error: 'Invalid or expired session' })
       const metadata = data.user.app_metadata || {}
       if (metadata.org_id !== configuredOrg) return res.status(403).json({ error: 'Organization access denied' })
-      req.auth = { userId: data.user.id, orgId: configuredOrg, role: metadata.backend_role, crmMessaging: metadata.crm_messaging === true }
+      req.auth = { userId: data.user.id, orgId: configuredOrg, role: metadata.backend_role, crmMessaging: metadata.crm_messaging === true, crmAdmin: metadata.crm_admin === true }
       const body = req.body || {}
       if (body.orgId && body.orgId !== configuredOrg) return res.status(403).json({ error: 'Organization mismatch' })
       // Legacy JSON storage and templates are not tenant-aware. Keep this deployment

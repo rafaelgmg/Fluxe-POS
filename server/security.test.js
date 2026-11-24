@@ -12,7 +12,7 @@ async function run({ token = 'valid', org = ORG, role = 'admin', path = '/sms/se
   let checkedToken
   const filters = []
   const query = { select() { return this }, eq(k, v) { filters.push([k, v]); return this }, async maybeSingle() { return { data: row } } }
-  const client = { auth: { async getUser(jwt) { checkedToken = jwt; if (throws) throw Error('offline'); return { data: { user: { id: 'auth-user', app_metadata: { org_id: org, backend_role: role }, user_metadata: { backend_role: 'admin' } } }, error } } }, from() { return query } }
+  const client = { auth: { async getUser(jwt) { checkedToken = jwt; if (throws) throw Error('offline'); return { data: { user: { id: 'auth-user', app_metadata: { org_id: org, backend_role: role, crm_admin: role === 'admin' }, user_metadata: { backend_role: 'admin' } } }, error } } }, from() { return query } }
   const req = { method: 'POST', headers: token ? { authorization: `Bearer ${token}` } : {}, path, body }
   const res = response()
   await createApiGuard({ getClient: () => client, getOrgId: () => configured })(req, res, () => { called = true })
@@ -48,8 +48,9 @@ test('kiosk may request receipt delivery only with verified same-organization id
   assert.equal((await run({ role: 'machine', path: '/receipts/send', body: { orgId: OTHER } })).res.code, 403)
 })
 
-test('CRM agent can enqueue chat but cannot administer campaigns; machine PIN alone grants no chat access',async()=>{
-  assert.equal((await run({role:'crm_agent',path:'/crm/messages'})).called,true)
+test('Only enrolled administrators can enqueue chat; machine PIN grants no access',async()=>{
+  assert.equal((await run({role:'admin',path:'/crm/messages'})).called,true)
+  assert.equal((await run({role:'crm_agent',path:'/crm/messages'})).res.code,403)
   assert.equal((await run({role:'crm_agent',path:'/sms/send'})).res.code,403)
   assert.equal((await run({role:'machine',path:'/crm/messages'})).res.code,403)
   assert.equal((await run({role:'crm_agent',path:'/crm/messages',org:OTHER})).res.code,403)

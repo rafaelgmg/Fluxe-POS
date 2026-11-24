@@ -47,8 +47,11 @@ export async function run() {
       const label=[...host.querySelectorAll('span,p')].find(n=>n.textContent===`${name} Customer`)
       check(label,`Missing customer ${name}`);flushSync(()=>label.click());await settle()
     }
-    await select('FixtureOne');await click('Send MSG')
+    await select('FixtureOne');await click('Chat / SMS')
     check(host.textContent.includes('Reply for one'),'Inbound missing')
+    const callsBeforeFocus=historyCalls
+    document.dispatchEvent(new Event('visibilitychange'));await settle()
+    check(historyCalls>callsBeforeFocus,'Conversation did not refresh on return')
     const textarea=host.querySelector('textarea')
     check(textarea,'Missing composer')
     flushSync(()=>{
@@ -58,8 +61,9 @@ export async function run() {
     await click('Send SMS')
     check(host.textContent.includes('Message recorded — queued'),'Queue acceptance incorrectly labeled sent')
     failHistory=true;await click('Refresh messages')
-    check(host.textContent.includes('Unable to load messages'),'Read error hidden as empty history')
-    failHistory=false;await select('FixtureTwo');await click('Send MSG')
+    check(host.textContent.includes('Unable to refresh messages'),'Read error hidden as empty history')
+    check(host.textContent.includes('Reply for one'),'Refresh failure discarded loaded conversation')
+    failHistory=false;await select('FixtureTwo');await click('Chat / SMS')
     check(!host.textContent.includes('Reply for one') && host.textContent.includes('Reply for two'),'History leaked across customers')
     check(historyCalls>=3,'History refresh not called')
     results.push('CRM renders inbound, labels queued accurately, refreshes history and isolates selected customer')

@@ -151,7 +151,7 @@ export default function App() {
   const [setupMode,         setSetupMode]          = useState(false)
   const [orgReady,          setOrgReady]           = useState(null) // null=checking, true=configured, false=needs setup
 
-  const { customers, serverOnline, syncStatus, upsertCustomer, updateCustomer, archiveCustomer, restoreCustomer, deleteCustomer, addCustomer, patchCustomer, sendManualSMS, getSMSHistory, updateSmsConsent, getSMSLog, getScheduled } = useCRM(posSession, currentUser)
+  const { customers, serverOnline, messagingAvailability, syncStatus, upsertCustomer, updateCustomer, archiveCustomer, restoreCustomer, deleteCustomer, addCustomer, patchCustomer, sendManualSMS, getSMSHistory, updateSmsConsent, getSMSLog, getScheduled } = useCRM(posSession, currentUser)
   const { sales, saveSale, updateSale, voidSale, refundSale } = useSales()
   const {
     cart,
@@ -1184,6 +1184,7 @@ export default function App() {
         <CRMPanel
           customers={customers}
           serverOnline={serverOnline}
+          messagingAvailability={messagingAvailability}
           onSendSMS={sendManualSMS}
           onGetSMSHistory={getSMSHistory}
           onUpdateSmsConsent={updateSmsConsent}

@@ -53,7 +53,7 @@ test('real Twilio signatures: valid inbound accepted; tampering, wrong account/n
 test('enqueue derives actor/org/server number; rejects phone/body overrides and unauthorized agents',async()=>{
   const calls=[]
   const h=createHandlers({getClient:()=>({rpc:(name,args)=>({abortSignal:async()=>{calls.push({name,args});return {data:{id,status:'queued'}}}})}),getConfig:()=>c,validateRequest:()=>true})
-  const req={auth:{orgId:org,userId:id,role:'crm_agent'},body:{customerId:id,idempotencyKey:id,message:'Hello'}}
+  const req={auth:{orgId:org,userId:id,role:'admin',crmAdmin:true},body:{customerId:id,idempotencyKey:id,message:'Hello'}}
   const res=response();await h.enqueue(req,res);assert.equal(res.code,202)
   assert.equal(calls[0].args.p_actor,id);assert.equal(calls[0].args.p_from,c.from)
   for(const body of [{...req.body,phone:'+17025559999'},{...req.body,message:'x'.repeat(1601)}]) {

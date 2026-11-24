@@ -1,4 +1,5 @@
-﻿import { useState, useMemo, useEffect, useCallback } from 'react'
+import CRMAdminAccess from './CRMAdminAccess'
+﻿import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import { BUSINESS_SHORT, COLORS } from '../config/branding'
 
 const TEAL = COLORS.crm
@@ -88,7 +89,7 @@ function getFragrancePrefs(customer) {
 
 // ─── Customer Detail ─────────────────────────────────────────────────────────
 
-function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdateSmsConsent, onUpdate, onArchive, onRestore, onDelete }) {
+function CustomerDetail({ customer, onClose, onSendSMS, messagingNotice, onGetSMSHistory, onUpdateSmsConsent, onUpdate, onArchive, onRestore, onDelete }) {
   const spent    = totalSpent(customer)
   const last     = lastPurchase(customer)
   const products = allProducts(customer)
@@ -110,16 +111,34 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
     setConsentStatus(customer.smsConsentStatus || 'unknown')
   }, [customer.smsConsentStatus])
 
+  const refreshHistory = useRef(null)
   useEffect(() => {
-    if (activeTab !== 'sms') return
-    if (msgHistory !== null) return  // already loaded
-    if (!onGetSMSHistory) return
-    setHistoryLoading(true)
-    onGetSMSHistory(customer)
-      .then(rows => setMsgHistory(rows))
-      .catch(() => setHistoryError('Unable to load messages. Please refresh history.'))
-      .finally(() => setHistoryLoading(false))
-  }, [activeTab]) // eslint-disable-line
+    if (activeTab !== 'sms' || !onGetSMSHistory) return
+    let active = true, running = false
+    const refresh = async () => {
+      if (running || document.visibilityState === 'hidden') return
+      running = true
+      setHistoryLoading(true)
+      try {
+        const rows = await onGetSMSHistory(customer)
+        if (active) { setMsgHistory(rows); setHistoryError('') }
+      } catch {
+        if (active) setHistoryError('Unable to refresh messages. Showing the last loaded conversation.')
+      } finally {
+        running = false
+        if (active) setHistoryLoading(false)
+      }
+    }
+    refreshHistory.current = refresh
+    void refresh()
+    const timer = setInterval(refresh, 10000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      active = false; clearInterval(timer)
+      refreshHistory.current = null
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [activeTab, customer.id, onGetSMSHistory])
 
   const handleConsentToggle = async (newStatus) => {
     if (!onUpdateSmsConsent) return
@@ -169,11 +188,11 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
     { id: 'history',   label: `Purchases (${(customer.purchases || []).length})` },
     { id: 'products',  label: 'Products'   },
     { id: 'edit',      label: '✏ Edit'     },
-    { id: 'sms',       label: '✉ Send MSG' },
+    { id: 'sms', label: 'Chat / SMS' },
   ]
 
   const handleSend = async () => {
-    if (!smsText.trim() || !onSendSMS) return
+    if (!smsText.trim() || !onSendSMS || smsSending || smsText.length > 1600) return
     setSmsSending(true)
     setSmsResult(null)
     try {
@@ -183,9 +202,10 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
         ok:   true,
         text: isDryRun
           ? 'Sent (dry-run — add Twilio credentials to server/.env to send real SMS)'
-          : result.queued ? `Message recorded — ${result.status}. Refresh history to check delivery.` : `Sent ✓  SID: ${result.sid}`,
+          : result.queued ? `Message recorded — ${result.status}. Delivery status updates automatically.` : `Sent ✓  SID: ${result.sid}`,
       })
       setSmsText('')
+      void refreshHistory.current?.()
       // Optimistically add to history
       setMsgHistory(prev => prev ? [
         { id: result.id || result.sid, direction: 'outbound', channel: smsChannel,
@@ -209,6 +229,7 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
       width: 420, background: '#0d1526', borderLeft: '1px solid #253349',
       display: 'flex', flexDirection: 'column', flexShrink: 0
     }}>
+      <CRMAdminAccess />
       {/* Header */}
       <div style={{
         padding: '16px 18px 12px', background: '#111d30',
@@ -630,6 +651,57 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
                 )}
               </div>
 
+              {/* Message history */}
+              <div>
+                <p style={{ color: '#415569', fontSize: 10, fontWeight: 700, letterSpacing: 1, marginBottom: 8 }}>
+                  MESSAGE HISTORY
+                </p>
+                <p style={{ color: '#94a3b8', fontSize: 11 }}>Latest 50 messages - updates every 10 seconds</p>
+                <button disabled={historyLoading || !onGetSMSHistory} onClick={() => refreshHistory.current?.()} style={{ marginBottom: 10, cursor: 'pointer' }}>Refresh messages</button>
+                {historyError && <p role="alert" style={{ color: '#ef4444', fontSize: 12 }}>{historyError}</p>}
+                {historyLoading && (
+                  <p style={{ color: '#415569', fontSize: 12, textAlign: 'center' }}>Loading…</p>
+                )}
+                {!historyLoading && msgHistory !== null && msgHistory.length === 0 && (
+                  <p style={{ color: '#415569', fontSize: 12, textAlign: 'center' }}>No messages yet</p>
+                )}
+                {msgHistory !== null && msgHistory.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 360, overflowY: 'auto' }}>
+                    {[...msgHistory].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)).map((m, i) => (
+                      <div key={m.id || i} style={{
+                        padding: '8px 10px', borderRadius: 6, fontSize: 12,
+                        background: m.direction === 'inbound' ? '#111d30' : '#0f2133',
+                        border: `1px solid ${m.direction === 'inbound' ? '#253349' : '#1a3555'}`,
+                        alignSelf: m.direction === 'inbound' ? 'flex-start' : 'flex-end',
+                        maxWidth: '90%',
+                      }}>
+                        <p style={{ color: '#f1f5f9', lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{m.body}</p>
+                        {m.media?.length > 0 && <p style={{ color: '#94a3b8', fontSize: 11 }}>{m.media.length} attachment(s) received — preview not available yet</p>}
+                        <div style={{ display: 'flex', gap: 8, marginTop: 4, alignItems: 'center' }}>
+                          <span style={{ color: '#415569', fontSize: 10 }}>
+                            {m.direction === 'inbound' ? 'Customer' : 'Store'}
+                          </span>
+                          <span style={{ color: '#415569', fontSize: 10 }}>
+                            {m.createdAt ? new Date(m.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}
+                          </span>
+                          {m.status && (
+                            <span style={{
+                              fontSize: 9, fontWeight: 700, letterSpacing: 0.5,
+                              color: m.status === 'failed' ? '#ef4444' : '#415569',
+                            }}>{({ queued: 'QUEUED', processing: 'PROCESSING', accepted: 'PROVIDER ACCEPTED', sent: 'SENT - DELIVERY UNCONFIRMED', delivered: 'DELIVERED', uncertain: 'UNCONFIRMED - DO NOT RESEND', failed: 'FAILED', undelivered: 'NOT DELIVERED', received: 'RECEIVED' })[m.status] || m.status.toUpperCase()}</span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!historyLoading && msgHistory === null && !onGetSMSHistory && (
+                  <p style={{ color: '#415569', fontSize: 12, textAlign: 'center' }}>
+                    Connect to Supabase to see history
+                  </p>
+                )}
+              </div>
+
               {/* OPTED OUT — blocked state */}
               {consentStatus === 'opted_out' ? (
                 <div style={{
@@ -646,23 +718,6 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
                 </div>
               ) : (
                 <>
-                  {/* Channel selector */}
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    {[
-                      { id: 'sms',      label: '💬 SMS',      color: '#2980b9' },
-                      { id: 'whatsapp', label: '📱 WhatsApp', color: '#27ae60' },
-                    ].map(ch => (
-                      <button key={ch.id} onClick={() => setSmsChannel(ch.id)} style={{
-                        flex: 1, padding: '9px',
-                        background: smsChannel === ch.id ? ch.color + '22' : '#111d30',
-                        border: `1px solid ${smsChannel === ch.id ? ch.color : '#253349'}`,
-                        borderRadius: 6, color: smsChannel === ch.id ? ch.color : '#94a3b8',
-                        fontWeight: smsChannel === ch.id ? 700 : 400,
-                        fontSize: 13, cursor: 'pointer',
-                      }}>{ch.label}</button>
-                    ))}
-                  </div>
-
                   {/* Recipient */}
                   <div style={{ background: '#111d30', border: '1px solid #253349', borderRadius: 6, padding: '10px 14px' }}>
                     <p style={{ color: '#94a3b8', fontSize: 11 }}>
@@ -685,6 +740,8 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
                       onChange={e => setSmsText(e.target.value)}
                       placeholder={`Hi ${customer.firstName}, ...`}
                       rows={4}
+                      maxLength={1600}
+                      disabled={smsSending}
                       style={{
                         width: '100%', boxSizing: 'border-box',
                         padding: '10px 12px', background: '#111d30',
@@ -696,7 +753,7 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
                       onBlur={e =>  { e.target.style.borderColor = '#253349' }}
                     />
                     <p style={{ color: '#415569', fontSize: 11, marginTop: 4 }}>
-                      {smsText.length} chars · "Reply STOP to unsubscribe" appended automatically
+                      {smsText.length}/1600 characters
                     </p>
                   </div>
 
@@ -729,68 +786,15 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
                     </div>
                   )}
 
-                  {!onSendSMS && (
+                  {(messagingNotice || !onSendSMS) && (
                     <p style={{ color: '#94a3b8', fontSize: 12, textAlign: 'center' }}>
-                      Backend offline — start the server to send messages
+                      {messagingNotice || 'Sign in with an authorized administrator account to send messages.'}
                     </p>
                   )}
                 </>
               )}
 
-              {/* Message history */}
-              <div>
-                <p style={{ color: '#415569', fontSize: 10, fontWeight: 700, letterSpacing: 1, marginBottom: 8 }}>
-                  MESSAGE HISTORY
-                </p>
-                <button disabled={historyLoading || !onGetSMSHistory} onClick={async () => {
-                  setHistoryLoading(true); setHistoryError('')
-                  try { setMsgHistory(await onGetSMSHistory(customer)) }
-                  catch { setHistoryError('Unable to load messages. Try again.') }
-                  finally { setHistoryLoading(false) }
-                }} style={{ marginBottom: 10, cursor: 'pointer' }}>Refresh messages</button>
-                {historyError && <p role="alert" style={{ color: '#ef4444', fontSize: 12 }}>{historyError}</p>}
-                {historyLoading && (
-                  <p style={{ color: '#415569', fontSize: 12, textAlign: 'center' }}>Loading…</p>
-                )}
-                {!historyLoading && msgHistory !== null && msgHistory.length === 0 && (
-                  <p style={{ color: '#415569', fontSize: 12, textAlign: 'center' }}>No messages yet</p>
-                )}
-                {!historyLoading && msgHistory !== null && msgHistory.length > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {msgHistory.map((m, i) => (
-                      <div key={m.id || i} style={{
-                        padding: '8px 10px', borderRadius: 6, fontSize: 12,
-                        background: m.direction === 'inbound' ? '#111d30' : '#0f2133',
-                        border: `1px solid ${m.direction === 'inbound' ? '#253349' : '#1a3555'}`,
-                        alignSelf: m.direction === 'inbound' ? 'flex-start' : 'flex-end',
-                        maxWidth: '90%',
-                      }}>
-                        <p style={{ color: '#f1f5f9', lineHeight: 1.5 }}>{m.body}</p>
-                        {m.media?.length > 0 && <p style={{ color: '#94a3b8', fontSize: 11 }}>{m.media.length} attachment(s) received — preview not available yet</p>}
-                        <div style={{ display: 'flex', gap: 8, marginTop: 4, alignItems: 'center' }}>
-                          <span style={{ color: '#415569', fontSize: 10 }}>
-                            {m.direction === 'inbound' ? '← Customer' : '→ Sent'}
-                          </span>
-                          <span style={{ color: '#415569', fontSize: 10 }}>
-                            {m.createdAt ? new Date(m.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}
-                          </span>
-                          {m.status && m.status !== 'sent' && (
-                            <span style={{
-                              fontSize: 9, fontWeight: 700, letterSpacing: 0.5,
-                              color: m.status === 'failed' ? '#ef4444' : '#415569',
-                            }}>{m.status.toUpperCase()}</span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {!historyLoading && msgHistory === null && !onGetSMSHistory && (
-                  <p style={{ color: '#415569', fontSize: 12, textAlign: 'center' }}>
-                    Connect to Supabase to see history
-                  </p>
-                )}
-              </div>
+
 
             </div>
           )
@@ -802,7 +806,7 @@ function CustomerDetail({ customer, onClose, onSendSMS, onGetSMSHistory, onUpdat
 
 // ─── Main CRM Panel ───────────────────────────────────────────────────────────
 
-export default function CRMPanel({ customers, serverOnline, onSendSMS, onGetSMSHistory, onUpdateSmsConsent, onGetSMSLog, onGetScheduled, onUpdateCustomer, onArchiveCustomer, onRestoreCustomer, onDeleteCustomer, onClose }) {
+export default function CRMPanel({ customers, serverOnline, messagingAvailability, onSendSMS, onGetSMSHistory, onUpdateSmsConsent, onGetSMSLog, onGetScheduled, onUpdateCustomer, onArchiveCustomer, onRestoreCustomer, onDeleteCustomer, onClose }) {
   const [search,          setSearch]          = useState('')
   const [selected,        setSelected]        = useState(null)
   const [purchaseFilter,  setPurchaseFilter]  = useState('all') // 'all' | 'with' | 'none'
@@ -871,6 +875,7 @@ export default function CRMPanel({ customers, serverOnline, onSendSMS, onGetSMSH
       display: 'flex', flexDirection: 'column'
     }}>
 
+      <CRMAdminAccess />
       {/* Header */}
       <div style={{
         height: 50, background: '#0d1526', borderBottom: `2px solid ${TEAL}`,
@@ -1073,7 +1078,8 @@ export default function CRMPanel({ customers, serverOnline, onSendSMS, onGetSMSH
             key={selected.id}
             customer={selected}
             onClose={() => setSelected(null)}
-            onSendSMS={serverOnline ? onSendSMS : null}
+            onSendSMS={serverOnline && (messagingAvailability?.canSend ?? true) ? onSendSMS : null}
+            messagingNotice={messagingAvailability?.message}
             onGetSMSHistory={onGetSMSHistory}
             onUpdateSmsConsent={onUpdateSmsConsent}
             onUpdate={onUpdateCustomer}

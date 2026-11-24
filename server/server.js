@@ -90,7 +90,7 @@ app.use((req, _res, next) => {
 
 // ─── Account login ───────────────────────────────────────────────────────────
 // Public liveness contains no customer counts, phone numbers or sender details.
-app.get('/api/health', (_req, res) => res.json({ status: 'ok' }))
+app.get('/api/health', (_req, res) => res.json({ status: 'ok', revision: process.env.RAILWAY_GIT_COMMIT_SHA || null }))
 
 // Existing CORS policy still applies. Only a loopback-bound kiosk gets hardware access.
 require('./localDrawer').registerLocalDrawer(app, HOST)

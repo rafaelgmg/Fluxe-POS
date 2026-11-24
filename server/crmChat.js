@@ -18,7 +18,7 @@ function config(env) {
     testNumber: env.CRM_CHAT_TEST_NUMBER || null,
     sending: env.CRM_CHAT_SEND_ENABLED === 'true' && env.CRM_CHAT_WORKER_ENABLED === 'true' }
 }
-function canChat(auth) { return auth && (['admin','crm_agent'].includes(auth.role) || auth.crmMessaging === true) }
+function canChat(auth) { return auth && (auth.role === 'admin' && auth.crmAdmin === true) }
 async function rpc(getClient, name, args) {
   const { data, error } = await getClient().rpc(name, args).abortSignal(AbortSignal.timeout(10000))
   if (error || data == null) throw new Error('Chat database unavailable')

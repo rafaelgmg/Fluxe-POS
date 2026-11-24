@@ -1,5 +1,6 @@
 import { backendFetch } from '../services/backendApi'
 import { queueChatMessage } from '../services/crmMessaging'
+import { checkCRMAvailability } from '../services/crmAvailability'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { loadCRM, saveCRM } from '../utils/crmStorage'
 import { localId } from '../domain/utils/ids'
@@ -118,7 +119,29 @@ function mergeSupabaseIntoLocal(localList, serverList) {
 export function useCRM(posSession = null, currentUser = null) {
   const [customers,    setCustomers]    = useState(load)
   const [serverOnline, setServerOnline] = useState(false)
+  const [messagingAvailability, setMessagingAvailability] = useState({ canSend: false, message: 'Checking messaging access…' })
   const [syncStatus,   setSyncStatus]   = useState('idle')
+
+  useEffect(() => {
+    let active = true
+    let running = false
+    const check = async () => {
+      if (running) return
+      running = true
+      try {
+        const result = await checkCRMAvailability(backendFetch)
+        if (active) {
+          setServerOnline(result.online)
+          setMessagingAvailability(result)
+        }
+      } finally { running = false }
+    }
+    void check()
+    const timer = setInterval(check, 30000)
+    const onVisible = () => { if (document.visibilityState === 'visible') void check() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { active = false; clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
+  }, [posSession?.orgId])
 
   // Keep a ref to posSession so async callbacks always read the latest value
   const sessionRef = useRef(posSession)
@@ -313,7 +336,6 @@ export function useCRM(posSession = null, currentUser = null) {
     // ── Twilio SMS scheduling (localhost:3001 — unchanged path) ──────────────
     try {
       const online = await isServerOnline()
-      setServerOnline(online)
       if (online) {
         const res = await backendFetch('/api/customers/upsert', {
           method:  'POST',
@@ -600,6 +622,7 @@ export function useCRM(posSession = null, currentUser = null) {
   return {
     customers,
     serverOnline,
+    messagingAvailability,
     syncStatus,
     upsertCustomer,
     updateCustomer,
