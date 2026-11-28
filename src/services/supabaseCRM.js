@@ -259,11 +259,11 @@ export async function restoreCustomerInSupabase(supabaseId) {
  * Fetch message history for a customer (outbound + inbound).
  * Returns newest-first array of message objects.
  */
-export async function fetchMessageHistory(supabaseCustomerId) {
-  if (!_url() || !_key() || !supabaseCustomerId) return []
+export async function fetchMessageHistory(supabaseCustomerId, { before } = {}) {
+  if (!_url() || !_key() || !isUUID(supabaseCustomerId)) return []
   try {
     const rows = await restGet(
-      `/customer_messages?customer_id=eq.${supabaseCustomerId}&order=created_at.desc,id.desc&limit=50`
+      `/customer_messages?customer_id=eq.${supabaseCustomerId}&order=created_at.desc,id.desc&limit=50${messageCursor(before)}`
     )
     return rows.map(r => ({
       id:        r.id,
@@ -295,4 +295,15 @@ export async function updateSmsConsentInSupabase(supabaseId, status, source = 'm
   } catch {
     return null
   }
+}
+
+function messageCursor(before) {
+  if (!before) return ''
+  if (!isUUID(before.id) || !/^\d{4}-\d{2}-\d{2}T[0-9:.+-]+Z?$/.test(before.createdAt)) throw new Error('Invalid history cursor')
+  return '&or=' + encodeURIComponent(`(created_at.lt.${before.createdAt},and(created_at.eq.${before.createdAt},id.lt.${before.id}))`)
+}
+export async function fetchMessageActivity(orgId, before) {
+  if (!isUUID(orgId)) throw new Error('Organization required')
+  const rows = await restGet(`/customer_messages?organization_id=eq.${orgId}&channel=eq.sms&select=id,customer_id,body,created_at,direction,status&order=created_at.desc,id.desc&limit=100${messageCursor(before)}`)
+  return rows.map(r=>({id:r.id,customerId:r.customer_id,body:r.body,createdAt:r.created_at,status:r.status,direction:r.direction}))
 }

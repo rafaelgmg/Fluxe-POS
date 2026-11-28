@@ -585,9 +585,9 @@ export function useCRM(posSession = null, currentUser = null) {
   }, [posSession])
 
   // Fetch message history from Supabase (read-only, frontend direct)
-  const getSMSHistory = useCallback(async (customer) => {
+  const getSMSHistory = useCallback(async (customer, options) => {
     if (!customer?.supabaseId) return []
-    return fetchMessageHistory(customer.supabaseId)
+    return fetchMessageHistory(customer.supabaseId, options)
   }, [])
 
   // Manually update SMS consent from CRM UI

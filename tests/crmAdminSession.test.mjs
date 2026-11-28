@@ -17,6 +17,10 @@ test('individual admin session rejects machine and non-admin; clears and cancels
     enrolled=true
     await session.signInCRMAdmin('admin@example.com','password')
     assert.equal(session.getCRMAdminToken(),'admin-token')
+    const now = Date.now
+    Date.now = () => now()+901000
+    assert.equal(session.getCRMAdminToken(),null)
+    Date.now = now
     session.clearCRMAdminSession()
     assert.equal(session.getCRMAdminToken(),null)
     globalThis.fetch = () => new Promise(resolve => { finish=resolve })

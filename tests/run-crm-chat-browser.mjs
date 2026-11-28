@@ -1,6 +1,6 @@
 // Uses an installed Chromium browser and a disposable profile; no production access.
 import { createServer } from 'node:http'
-import { readFile, mkdtemp } from 'node:fs/promises'
+import { readFile, mkdtemp, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -9,6 +9,7 @@ import { build } from 'esbuild'
 
 const bundle = await build({ entryPoints: ['tests/crmChat.integration.jsx'], bundle: true,
   plugins: [{ name: 'mock-backend', setup(builder) {
+    builder.onLoad({filter:/crmMessaging\.css$/}, async args=>({contents:`const style=document.createElement('style');style.textContent=${JSON.stringify(await readFile(args.path,'utf8'))};document.head.appendChild(style)`,loader:'js'}))
     builder.onResolve({ filter: /backendApi$/ }, () => ({ path: 'backend', namespace: 'mock' }))
     builder.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: 'export const backendFetch = (...args) => window.receiptBackend(...args)' }))
   } }],
@@ -55,7 +56,24 @@ try {
   if (response.error || response.result?.exceptionDetails) throw new Error(JSON.stringify(response))
   const results = response.result.result.value
   for (const result of results) console.log(`PASS: ${result}`)
-  console.log(`${results.length} real-browser checks passed. Disposable profile: ${profile}`)
+  for (const width of [1280,390]) {
+    await call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
+    const layout=await call('Runtime.evaluate',{expression:"import('/hook-test.js').then(m=>m.runLayout())",awaitPromise:true,returnByValue:true})
+    if(layout.error||layout.result?.exceptionDetails)throw new Error(JSON.stringify(layout))
+    console.log('PASS: '+layout.result.result.value)
+  }
+  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false})
+  await mkdir('artifacts/crm-visual',{recursive:true})
+  for (const mode of ['dark','light']) for (const section of ['customers','messages']) {
+    const preview=await call('Runtime.evaluate',{expression:`import('/hook-test.js').then(m=>m.previewCRM('${mode}','${section}'))`,awaitPromise:true,returnByValue:true})
+    if(preview.error||preview.result?.exceptionDetails)throw new Error(JSON.stringify(preview))
+    const shot=await call('Page.captureScreenshot',{format:'png'})
+    await writeFile(`artifacts/crm-visual/${section}-${mode}.png`,Buffer.from(shot.result.data,'base64'))
+    const finish=await call('Runtime.evaluate',{expression:'window.finishCRMPreview()',awaitPromise:true,returnByValue:true})
+    if(finish.error||finish.result?.exceptionDetails)throw new Error(JSON.stringify(finish))
+    console.log('PASS: '+preview.result.result.value+'; sign out and CRM close verified')
+  }
+  console.log(`${results.length+2} real-browser checks passed. Disposable profile: ${profile}`)
 } finally {
   socket?.close()
   child.kill()
