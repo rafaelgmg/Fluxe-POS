@@ -24,7 +24,9 @@ async function rpc(getClient, name, args) {
   if (error || data == null) throw new Error('Chat database unavailable')
   return data
 }
-function createHandlers({ getClient, getConfig, validateRequest }) {
+function createHandlers({ getClient, getConfig, validateRequest, associateMessage=async()=>{} }) {
+  // Projection failures must never turn a durable send/receive into a retry.
+  const project=async(org,id)=>{if(id) {try {await associateMessage(org,id)} catch { /* recovery job retries */ }}}
   const unavailable = res => res.status(503).json({ error: 'Chat unavailable. Check status before retrying the same request.' })
   const scoped = (req, c) => c && req.auth?.orgId === c.org && canChat(req.auth)
   return {
@@ -54,6 +56,7 @@ function createHandlers({ getClient, getConfig, validateRequest }) {
           const code = { forbidden:403,customer_unavailable:404,invalid_phone:400,test_number_only:403,opted_out:403,rate_limit:429,idempotency_conflict:409 }[result.error] || 400
           return res.status(code).json({ error: result.error })
         }
+        await project(c.org,result.id)
         return res.status(result.duplicate ? 200 : 202).json({ id:result.id,status:result.status,queued:true,duplicate:result.duplicate })
       } catch { return unavailable(res) }
     },
@@ -88,8 +91,9 @@ function createHandlers({ getClient, getConfig, validateRequest }) {
         const optout=['STOP','START','HELP'].includes(b.OptOutType) ? b.OptOutType
           : ['STOP','STOPALL','UNSUBSCRIBE','CANCEL','END','QUIT','REVOKE','OPTOUT'].includes(keyword) ? 'STOP'
           : ['START','UNSTOP'].includes(keyword) ? 'START' : ''
-        await rpc(getClient,'crm_chat_inbound',{p_org:c.org,p_account:c.account,p_sid:b.MessageSid,
+        const result=await rpc(getClient,'crm_chat_inbound',{p_org:c.org,p_account:c.account,p_sid:b.MessageSid,
           p_from:b.From,p_to:b.To,p_body:b.Body,p_optout:optout,p_media:media})
+        await project(c.org,result.id)
         // Acknowledge only after both message and consent transaction committed.
         return res.type('text/xml').send('<Response></Response>')
       } catch {return res.status(503).send('Message persistence unavailable')}

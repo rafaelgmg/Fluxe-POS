@@ -1,0 +1,73 @@
+Conversation backend integration -- prepared locally, NOT deployed/applied
+
+Scope
+New service-only SQL RPCs and one index on the new conversations table. Existing
+chat/receipt sending rules, opt-out rules and policies remain unchanged. No UI
+changes, campaigns, receipts, read receipts or new send endpoints.
+
+Flag: CRM_CONVERSATIONS_ENABLED=true (default off). CRM_CHAT_ENABLED must also be
+enabled with valid existing chat configuration. Do not change sending/test flags.
+No environment or production changes have been performed by this implementation.
+
+Activation, only after operator approval:
+1. Confirm backup and reviewed baseline. Apply the NEW file
+   migration_crm_conversation_backend.sql, entire BEGIN through COMMIT.
+   Do not rerun foundation or pilot. This migration creates objects once.
+2. Execute verify_crm_conversation_backend.sql: three function rows all true,
+   pagination_index_ready=true. Existing grants/policies should remain unchanged.
+3. Deploy backend code with the new flag unset/false; check health and existing CRM.
+4. After approval set CRM_CONVERSATIONS_ENABLED=true and redeploy/restart Railway.
+5. Validate GET /api/crm/conversations using the individual CRM admin session;
+   then GET /api/crm/conversations/:id/messages. Never paste bearer tokens into logs.
+   Shared POS machine session must get 403. Other-organization IDs yield 404
+   for a valid same-org administrator, never another organization's data.
+6. For an explicitly authorized personal-number test later, confirm new message
+   association. Do not send messages as part of SQL verification or deployment.
+
+API contract
+GET /api/crm/conversations
+GET /api/crm/conversations/:id/messages
+Optional limit=1..100 (default 50), beforeAt and beforeId must be supplied together.
+Response: items, nextCursor {beforeAt,beforeId} or null, order.
+Use returned cursor verbatim: preserve microseconds and URL-encode timestamp.
+History includes event id/time and source message body/status/customer/actor/media.
+Statuses remain source statuses: accepted/sent is not delivered.
+List is ordered by immutable conversation creation time + ID, NOT latest activity.
+Latest message is a preview only. UI integration/activity ordering remains separate.
+Newer messages arriving during traversal require refreshing the first page.
+
+Association and recovery
+Immediate best-effort association after durable inbound and outbound enqueue;
+max client wait 2 seconds. Failure does not fail the durable transport response.
+Inbound duplicate RPCs can omit ID; recovery picks up missing associations.
+Background recovery every 30 seconds, one batch <=50, even with sending disabled.
+Atomic per-org advisory lock serializes replicas; locked source rows are skipped.
+Calls are idempotent, append-only, never invoke Twilio, claim, enqueue or status DML.
+RPC association is service-only without user actor because signed inbound webhooks
+also need it. Browser cannot call it. Read RPCs revalidate crm_chat_actor in SQL.
+Invalid routing is left unassociated, not guessed. Existing mismatches require
+diagnosis, not rewrite. Recovery warnings are generic, no numbers or message text.
+No automatic cleanup/deletion of history. Source routing fields must remain stable.
+
+Operational limits
+Local PostgreSQL and mocked HTTP tests do not establish multi-replica throughput.
+Recovery caps rows linked/locked, not total rows examined: anti-join scans can grow
+with history. Observe query latency before large-scale rollout; a durable pending
+projection queue/checkpoint is a later optimization if needed. No unbounded fetch
+into application memory. Existing history index supports conversation pagination.
+Source deletion is restricted for referenced messages, as established by foundation.
+
+Rollback
+Set only CRM_CONVERSATIONS_ENABLED=false and restart, or restore prior backend.
+Keep new tables/functions/references for diagnosis. Original chat transport and UI
+remain authoritative. Do not delete source rows, requeue SMS or restore full DB.
+If SQL fails, transaction rolls back; ROLLBACK an aborted editor session as needed.
+New-object removal requires separate dependency review and approval.
+
+Local tests
+node tests/crmConversationBackend.database.mjs
+node tests/crmConversationFoundation.database.mjs
+node tests/crmConversationPilot.database.mjs
+npm.cmd --prefix server test
+PGlite dependency uses artifacts/crm-db-offline or absolute PGLITE_MODULE override.
+No production credentials or real SMS required.

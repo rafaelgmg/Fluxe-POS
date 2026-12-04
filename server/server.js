@@ -102,8 +102,15 @@ app.use('/api', (req, res, next) => {
 })
 
 const crmChat = require('./crmChat')
+const crmConversations = require('./crmConversations').createConversations({
+  getClient: sbClient.getClient, getConfig: () => crmChat.config(process.env),
+  isEnabled: () => process.env.CRM_CONVERSATIONS_ENABLED === 'true',
+})
 const crmHandlers = crmChat.createHandlers({ getClient: sbClient.getClient,
-  getConfig: () => crmChat.config(process.env), validateRequest: require('twilio').validateRequest })
+  getConfig: () => crmChat.config(process.env), validateRequest: require('twilio').validateRequest,
+  associateMessage: crmConversations.associate })
+app.get('/api/crm/conversations', crmConversations.list)
+app.get('/api/crm/conversations/:id/messages', crmConversations.history)
 app.get('/api/crm/config', crmHandlers.capabilities)
 app.post('/api/crm/messages', crmHandlers.enqueue)
 app.get('/api/crm/requests/:key', crmHandlers.requestStatus)
@@ -557,4 +564,5 @@ app.listen(PORT, HOST, () => {
   scheduler.start()
   require('./receiptWorker').startReceiptWorker(process.env, sbClient.getClient)
   crmChat.startWorker(process.env, sbClient.getClient)
+  crmConversations.start()
 })

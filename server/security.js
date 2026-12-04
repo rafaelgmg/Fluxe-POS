@@ -23,7 +23,8 @@ function createApiGuard({ getClient, getOrgId }) {
       // pinned to ONE organization until the persistent queue migration is complete.
       const receiptCheck = req.method === 'POST' && ['/receipts/authorize', '/receipts/requests', '/receipts/send'].includes(req.path)
       const receiptStatus = req.method === 'GET' && /^\/receipts\/requests\/[0-9a-f-]{36}$/i.test(req.path)
-      const chatRoute = (req.method === 'GET' && (req.path === '/crm/config' || /^\/crm\/requests\/[0-9a-f-]{36}$/i.test(req.path))) ||
+      const chatRoute = (req.method === 'GET' && (req.path === '/crm/config' || req.path === '/crm/conversations' ||
+        /^\/crm\/conversations\/[0-9a-f-]{36}\/messages$/i.test(req.path) || /^\/crm\/requests\/[0-9a-f-]{36}$/i.test(req.path))) ||
         (req.method === 'POST' && req.path === '/crm/messages')
       if (chatRoute && !require('./crmChat').canChat(req.auth)) return res.status(403).json({ error: 'CRM messaging permission required' })
       if (req.path !== '/status' && !receiptCheck && !receiptStatus && !chatRoute && req.auth.role !== 'admin') {

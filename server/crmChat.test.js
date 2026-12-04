@@ -88,6 +88,23 @@ function fixture(options={}) {
   }})
   return {row,make,count:()=>sends}
 }
+
+test('projection failure after durable inbound/enqueue never requests another SMS send or loses acknowledgement',async()=>{
+ const calls=[],links=[]
+ const h=createHandlers({getClient:()=>({rpc:(name)=>({abortSignal:async()=>{
+   calls.push(name);return {data:{id,status:'queued'}}
+ }})}),getConfig:()=>c,validateRequest:()=>true,associateMessage:async(o,m)=>{
+   links.push([o,m]);assert.ok(calls.length>0);throw new Error('association unavailable')
+ }})
+ const incoming=response();await h.inbound({headers:{},query:{},body:{AccountSid:account,MessageSid:sid,
+   From:c.testNumber,To:c.from,Body:'Hello'}},incoming)
+ assert.equal(incoming.code,200);assert.equal(incoming.body,'<Response></Response>')
+ const outgoing=response();await h.enqueue({auth:{orgId:org,userId:id,role:'admin',crmAdmin:true},
+   body:{customerId:id,idempotencyKey:id,message:'Hello'}},outgoing)
+ assert.equal(outgoing.code,202)
+ assert.deepEqual(calls,['crm_chat_inbound','crm_chat_enqueue'])
+ assert.deepEqual(links,[[org,id],[org,id]])
+})
 test('worker competing claims send once; queue acceptance is not delivery',async()=>{
   const f=fixture();await Promise.all([f.make().tick(),f.make().tick()]);await f.make().tick()
   assert.equal(f.count(),1);assert.equal(f.row.status,'queued');assert.equal(f.row.attempts,1)
