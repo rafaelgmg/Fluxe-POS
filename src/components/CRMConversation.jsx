@@ -4,7 +4,7 @@ import './crmMessaging.css'
 
 export const messageStatus = status => ({queued:'Queued',processing:'Processing',accepted:'Provider accepted',sending:'Sending',sent:'Sent · delivery unconfirmed',delivered:'Delivered',failed:'Failed',undelivered:'Not delivered',uncertain:'Unconfirmed · do not resend',cancelled:'Cancelled',received:'Received',dry_run:'Simulation'})[status] || status
 export function mergeMessages(previous, incoming) {
-  return [...new Map([...previous,...incoming].map(m=>[m.id,m])).values()].sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id))
+  return [...new Map([...previous,...incoming].map(m=>[m.id,m])).values()].sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||(a.eventId||a.id).localeCompare(b.eventId||b.id))
 }
 function dayLabel(value) {
   const date=new Date(value), today=new Date(), yesterday=new Date()
@@ -24,6 +24,7 @@ export default function CRMConversation({customer,onGetSMSHistory,onSendSMS,mess
   }
   const viewport=useRef(null), input=useRef(null), refresh=useRef(null), lock=useRef(false), initial=useRef(true)
   const nearBottom=useRef(true), scroll=useRef(null), alive=useRef(true)
+  const cursor=useRef(null),paged=useRef(false)
   useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
   useEffect(()=>{
     let active=true,running=false
@@ -31,15 +32,16 @@ export default function CRMConversation({customer,onGetSMSHistory,onSendSMS,mess
       if(running||document.visibilityState==='hidden'||!onGetSMSHistory)return
       running=true;setLoading(true)
       try {
-        const page=await onGetSMSHistory(customer)
+        const result=await onGetSMSHistory(customer)
+        const page=Array.isArray(result)?result:result.items
         if(!active)return
-        if(initial.current){setMore(page.length===50);scroll.current='bottom';initial.current=false}
+        if(initial.current){paged.current=!Array.isArray(result);cursor.current=result.nextCursor??null;setMore(paged.current?!!cursor.current:page.length===50);scroll.current='bottom';initial.current=false}
         else if(nearBottom.current)scroll.current='bottom'
         setRows(prev=>{
           if(!nearBottom.current && page.some(m=>!prev.some(p=>p.id===m.id)))setNewMessages(true)
           return mergeMessages(prev,page)
         });setError('')
-      }catch{if(active)setError('Unable to refresh messages. Your loaded history is preserved.')}
+      }catch(e){if(active)setError(`Unable to refresh messages. ${e.message||'Your loaded history is preserved.'}`)}
       finally{running=false;if(active)setLoading(false)}
     }
     refresh.current=load;void load()
@@ -59,11 +61,13 @@ export default function CRMConversation({customer,onGetSMSHistory,onSendSMS,mess
     if(older||!rows.length)return
     setOlder(true)
     try{
-      const page=await onGetSMSHistory(customer,{before:rows[0]})
+      const result=await onGetSMSHistory(customer,{before:paged.current?cursor.current:rows[0]})
+      const page=Array.isArray(result)?result:result.items
       if(!alive.current)return
       const el=viewport.current
       scroll.current={height:el.scrollHeight,top:el.scrollTop}
-      setRows(prev=>mergeMessages(prev,page));setMore(page.length===50);setError('')
+      if(!Array.isArray(result))cursor.current=result.nextCursor
+      setRows(prev=>mergeMessages(prev,page));setMore(Array.isArray(result)?page.length===50:!!result.nextCursor);setError('')
     }catch{if(alive.current)setError('Unable to load older messages. Try again.')}
     finally{if(alive.current)setOlder(false)}
   }

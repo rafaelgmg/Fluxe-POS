@@ -1,5 +1,5 @@
 import { ThemeProvider } from '../src/theme/ThemeContext'
-import { getCRMAdminToken, signInCRMAdmin } from '../src/services/crmAdminSession'
+import { clearCRMAdminSession, getCRMAdminToken, signInCRMAdmin } from '../src/services/crmAdminSession'
 import CRMInbox from '../src/components/CRMInbox'
 import { setOrgIdCache } from '../src/services/supabaseRead'
 import CRMConversation from '../src/components/CRMConversation'
@@ -11,6 +11,13 @@ import {queueChatMessage} from '../src/services/crmMessaging'
 import CRMPanel from '../src/components/CRMPanel'
 const check=(v,m)=>{if(!v)throw new Error(m)}
 const settle=()=>new Promise(r=>setTimeout(r,30))
+const conversationId='11111111-1111-4111-8111-111111111111'
+function inboxBackend(customer,history) {
+ return async path=>({ok:true,json:async()=>path.includes('/messages?')?
+  {items:(await history(customer)).map(m=>({id:m.id,occurred_at:m.createdAt,message:{...m,created_at:m.createdAt}})),nextCursor:null}:
+  {items:[{id:conversationId,created_at:'2026-11-24T12:00:00Z',channel:'sms',remote_phone:'+1'+customer.phone.replace(/\D/g,'').slice(-10),local_phone:'+17025550000',
+   latest_message:{customer_id:customer.supabaseId,body:'Latest preview',created_at:'2026-11-24T12:00:00Z'}}],nextCursor:null}})
+}
 export async function run() {
   const results=[]
   let posts=0,stored=null,requestKey
@@ -129,6 +136,10 @@ export async function runLayout() {
   setOrgIdCache('11111111-1111-4111-8111-111111111111')
   window.fetch=async()=>({ok:true,json:async()=>[{id:'activity',customer_id:'customer-supabase',body:'Latest preview',created_at:'2026-11-24T12:00:00Z',direction:'inbound',status:'received'}]})
   try{
+    localStorage.setItem('fluxe-client-config-v1',JSON.stringify({supabaseUrl:'https://fixture.invalid',supabaseAnonKey:'public',machineEmail:'machine@fixture.invalid'}))
+    window.fetch=async()=>({ok:true,json:async()=>({access_token:'layout-admin',expires_in:3600,user:{app_metadata:{backend_role:'admin',crm_admin:true}}})})
+    await signInCRMAdmin('admin@fixture.invalid','fixture-only')
+    window.receiptBackend=inboxBackend({...customer,supabaseId:'customer-supabase'},history)
     flushSync(()=>root.render(<div style={{...LIGHT,height:'100%',display:'flex'}}><CRMInbox customers={[{...customer,supabaseId:'customer-supabase'}]} onGetSMSHistory={history} onSendSMS={send} onProfile={()=>{}}/></div>))
     await settle()
     check(host.textContent.includes('Latest preview'),'Inbox missing activity preview')
@@ -145,6 +156,48 @@ export async function runLayout() {
 }
 
 let previewCleanup
+export async function runBackendInbox() {
+ const originalFetch=window.fetch,originalBackend=window.receiptBackend
+ localStorage.setItem('fluxe-client-config-v1',JSON.stringify({supabaseUrl:'https://fixture.invalid',supabaseAnonKey:'public',machineEmail:'machine@fixture.invalid'}))
+ window.fetch=async()=>({ok:true,json:async()=>({access_token:'inbox-admin',expires_in:3600,user:{app_metadata:{backend_role:'admin',crm_admin:true}}})})
+ await signInCRMAdmin('admin@fixture.invalid','fixture-only')
+ const host=document.body.appendChild(document.createElement('div')),root=createRoot(host)
+ host.style.height='600px'
+ const other='22222222-2222-4222-8222-222222222222',event='33333333-3333-4333-8333-333333333333'
+ const stamp='2026-12-04T01:02:03.123456+00:00',calls=[]
+ const conv=(id,name,linked)=>({id,created_at:stamp,channel:'sms',remote_phone:'+17025551234',local_phone:'+17025550000',latest_message:{customer_id:linked,body:name,created_at:stamp}})
+ const entry=(id,body)=>({id,occurred_at:stamp,message:{id:'message-'+id,created_at:stamp,body,direction:'inbound',status:'received'}})
+ let fail=false
+ window.receiptBackend=async path=>{
+  calls.push(path);const u=new URL(path,'https://fixture.invalid'),older=u.searchParams.has('beforeId')
+  if(fail)return {ok:false,status:503}
+  return {ok:true,json:async()=>path.includes('/messages?')?
+   {items:[entry(older?other:event,older?'Older backend message':'Current backend message')],nextCursor:older?null:{beforeId:event,beforeAt:stamp}}:
+   {items:[conv(older?other:conversationId,older?'Unknown preview':'Known preview',older?null:'known')],nextCursor:older?null:{beforeId:conversationId,beforeAt:stamp}}}
+ }
+ const click=async text=>{
+  const b=[...host.querySelectorAll('button')].find(b=>b.textContent.includes(text)||b.getAttribute('aria-label')===text)
+  check(b,'Missing '+text);flushSync(()=>b.click());await settle()
+ }
+ try {
+  flushSync(()=>root.render(<div style={{...LIGHT,height:'100%',display:'flex'}}><CRMInbox customers={[{id:'known',supabaseId:'known',firstName:'Known',phone:'7025551234',smsConsentStatus:'opted_in'}]} onProfile={()=>{}} onSendSMS={async()=>{throw Error('No test send allowed')}}/></div>))
+  await settle();await click('Known preview');check(host.textContent.includes('Current backend message'),'Backend history missing')
+  await click('Load older messages');check(host.querySelectorAll('.crm-bubble').length===2,'Older history did not merge')
+  const historyCall=calls.find(p=>p.includes('/messages?')&&p.includes('beforeId='))
+  check(new URL(historyCall,'https://fixture.invalid').searchParams.get('beforeId')===event,'Used message ID instead of event cursor')
+  check(new URL(historyCall,'https://fixture.invalid').searchParams.get('beforeAt')===stamp,'Cursor precision lost')
+  fail=true;await click('Refresh messages');check(host.textContent.includes('Older backend message'),'Failure erased loaded history')
+  check(host.textContent.includes('unavailable'),'Backend error hidden');fail=false
+  await click('Conversations');await click('Load older conversations');await click('Unknown preview')
+  check(host.textContent.includes('Unknown customer'),'Unknown sender omitted')
+  check(!host.querySelector('[aria-label="View customer profile"]'),'Unknown linked to profile')
+  check(host.querySelector('[aria-label="Send SMS"]').disabled,'Unknown sender can send')
+  clearCRMAdminSession();document.dispatchEvent(new Event('visibilitychange'));await settle()
+  check(!host.querySelector('.crm-bubble')&&host.textContent.includes('Messaging access'),'Logout retained conversation cache')
+  return 'Backend Inbox: list/history cursors, unknown sender, error retention and logout cache clearing'
+ } finally {root.unmount();host.remove();window.fetch=originalFetch;window.receiptBackend=originalBackend;clearCRMAdminSession()}
+}
+
 export async function previewCRM(mode,section) {
  previewCleanup?.()
  localStorage.setItem('fluxe-theme-v1',mode)
@@ -158,6 +211,7 @@ export async function previewCRM(mode,section) {
   {id:'a',body:'Hi! Do you have any fresh fragrances for a gift?',direction:'inbound',status:'received',createdAt:new Date(Date.now()-3600000).toISOString()},
   {id:'b',body:'Hello Sophia! Yes, we have a few options you might like. We can help you choose when you visit.',direction:'outbound',status:'delivered',createdAt:new Date(Date.now()-3500000).toISOString()},
   {id:'c',body:'Thank you! I will stop by this afternoon.',direction:'inbound',status:'received',createdAt:new Date(Date.now()-3400000).toISOString()}]
+ window.receiptBackend=inboxBackend(customer,history)
  flushSync(()=>root.render(<ThemeProvider><CRMPanel customers={[customer]} serverOnline messagingAvailability={{canSend:true,message:'SMS sending is restricted to the configured test number.'}} onClose={()=>{closed=true;root.unmount()}} onGetSMSHistory={history} onSendSMS={async()=>{throw Error('Real sends disabled in visual fixture')}}/></ThemeProvider>))
  await settle()
  const click=async label=>{const b=[...host.querySelectorAll('button')].find(b=>b.textContent===label);check(b,'Missing '+label);flushSync(()=>b.click());await settle()}

@@ -56,6 +56,9 @@ try {
   if (response.error || response.result?.exceptionDetails) throw new Error(JSON.stringify(response))
   const results = response.result.result.value
   for (const result of results) console.log(`PASS: ${result}`)
+  const backend=await call('Runtime.evaluate',{expression:"import('/hook-test.js').then(m=>m.runBackendInbox())",awaitPromise:true,returnByValue:true})
+  if(backend.error||backend.result?.exceptionDetails)throw new Error(JSON.stringify(backend))
+  console.log('PASS: '+backend.result.result.value)
   for (const width of [1280,390]) {
     await call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
     const layout=await call('Runtime.evaluate',{expression:"import('/hook-test.js').then(m=>m.runLayout())",awaitPromise:true,returnByValue:true})
@@ -73,7 +76,7 @@ try {
     if(finish.error||finish.result?.exceptionDetails)throw new Error(JSON.stringify(finish))
     console.log('PASS: '+preview.result.result.value+'; sign out and CRM close verified')
   }
-  console.log(`${results.length+2} real-browser checks passed. Disposable profile: ${profile}`)
+  console.log(`${results.length+3} real-browser checks passed. Disposable profile: ${profile}`)
 } finally {
   socket?.close()
   child.kill()
