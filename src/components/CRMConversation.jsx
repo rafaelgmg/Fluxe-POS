@@ -11,11 +11,19 @@ function dayLabel(value) {
   yesterday.setDate(today.getDate()-1)
   return date.toDateString()===today.toDateString()?'Today':date.toDateString()===yesterday.toDateString()?'Yesterday':date.toLocaleDateString()
 }
-export default function CRMConversation({customer,onGetSMSHistory,onSendSMS,messagingNotice,onProfile,onExpand,onUpdateSmsConsent}) {
+export default function CRMConversation({customer,onGetSMSHistory,onSendSMS,messagingNotice,onProfile,onExpand,onUpdateSmsConsent,onMarkRead}) {
   const [rows,setRows]=useState([]),[text,setText]=useState(''),[busy,setBusy]=useState(false)
   const [loading,setLoading]=useState(false),[error,setError]=useState(''),[sendError,setSendError]=useState('')
   const [older,setOlder]=useState(false),[more,setMore]=useState(false),[newMessages,setNewMessages]=useState(false)
   const [consentBusy,setConsentBusy]=useState(false)
+  const [readBusy,setReadBusy]=useState(false)
+  async function markRead(){
+    const ids=rows.filter(m=>m.eventId&&m.direction==='inbound'&&!m.read_by_me).slice(-100).map(m=>m.eventId)
+    if(!ids.length||readBusy||document.visibilityState==='hidden')return
+    setReadBusy(true)
+    try{await onMarkRead(ids);if(alive.current)setRows(prev=>prev.map(m=>ids.includes(m.eventId)?{...m,read_by_me:true}:m))}
+    catch(e){if(alive.current)setError(e.message)}finally{if(alive.current)setReadBusy(false)}
+  }
   async function changeConsent(status) {
     setConsentBusy(true)
     try { await onUpdateSmsConsent(customer,status) }
@@ -89,6 +97,7 @@ export default function CRMConversation({customer,onGetSMSHistory,onSendSMS,mess
       <button title="Refresh messages" aria-label="Refresh messages" onClick={()=>refresh.current?.()} disabled={loading}><RefreshCw size={17}/></button>
       {onProfile&&<button title="View customer profile" aria-label="View customer profile" onClick={onProfile}><UserRound size={17}/></button>}
       {onExpand&&<button onClick={onExpand}>Open in Inbox</button>}
+      {onMarkRead&&<button onClick={markRead} disabled={readBusy||!rows.some(m=>m.eventId&&m.direction==='inbound'&&!m.read_by_me)}>Mark loaded messages read</button>}
       {onUpdateSmsConsent&&<button disabled={consentBusy} onClick={()=>changeConsent(customer.smsConsentStatus==='opted_in'?'opted_out':'opted_in')}>{customer.smsConsentStatus==='opted_in'?'Opt Out':'Opt In'}</button>}
     </header>
     {error&&<p role="alert" className="crm-warning">{error}</p>}
@@ -99,7 +108,7 @@ export default function CRMConversation({customer,onGetSMSHistory,onSendSMS,mess
         {(i===0||dayLabel(rows[i-1].createdAt)!==dayLabel(m.createdAt))&&<div className="crm-date">{dayLabel(m.createdAt)}</div>}
         <article className={`crm-bubble ${i>0&&rows[i-1].direction===m.direction&&new Date(m.createdAt)-new Date(rows[i-1].createdAt)<300000?'grouped':''} ${m.direction==='outbound'?'outbound':'inbound'} ${['failed','undelivered','uncertain'].includes(m.status)?'failed':''}`}>
           <div>{m.body}</div>{m.media?.length>0&&<small>{m.media.length} attachment(s) · preview unavailable</small>}
-          <footer><time dateTime={m.createdAt}>{new Date(m.createdAt).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time><span>{messageStatus(m.status)}</span></footer>
+          <footer><span>{m.origin==='receipt'?'Receipt':m.origin==='campaign'?'Campaign':m.direction==='inbound'?'Customer':'Chat'}{m.author_name?` · ${m.author_name}`:''}</span><time dateTime={m.createdAt}>{new Date(m.createdAt).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</time><span>{messageStatus(m.status)}</span></footer>
         </article></div>)}
     </div>
     {newMessages&&<button className="crm-new" onClick={()=>{viewport.current.scrollTop=viewport.current.scrollHeight;nearBottom.current=true;setNewMessages(false)}}><ArrowDown size={15}/> New messages</button>}

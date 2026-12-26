@@ -115,7 +115,7 @@ function createHandlers({ getClient, getConfig, validateRequest, associateMessag
     },
   }
 }
-function createWorker({ getClient, c, send, log=console }) {
+function createWorker({ getClient, c, send, campaign=false, log=console }) {
   let running=false
   const finish=async (row,status,error) => {
     const {error:dbError}=await getClient().from('customer_messages').update({status,error_message:error})
@@ -133,7 +133,10 @@ function createWorker({ getClient, c, send, log=console }) {
         .lt('updated_at',new Date(Date.now()-15*60000).toISOString())
       if(c.testNumber) expiry=expiry.eq('to_phone',c.testNumber)
       const {error}=await expiry.abortSignal(AbortSignal.timeout(10000)); if(error) throw error
-      const rows=await rpc(getClient,'crm_chat_claim',{p_org:c.org,p_account:c.account,p_from:c.from,p_test_number:c.testNumber})
+      const claimed=await rpc(getClient,campaign?'crm_campaign_claim':'crm_chat_claim',campaign
+        ? {p_org:c.org,p_account:c.account,p_from:c.from,p_test:c.testNumber}
+        : {p_org:c.org,p_account:c.account,p_from:c.from,p_test_number:c.testNumber})
+      const rows=campaign?(claimed.id?[claimed]:[]):claimed
       if(!Array.isArray(rows) || rows.length>1) throw new Error('Invalid claim')
       const row=rows[0]; if(!row) return
       if(row.organization_id!==c.org || row.origin!=='chat' || row.direction!=='outbound' || row.channel!=='sms' ||
@@ -142,7 +145,8 @@ function createWorker({ getClient, c, send, log=console }) {
         (c.testNumber && row.to_phone!==c.testNumber) || !row.body || row.body.length>1600) {
         throw new Error('Claim scope mismatch')
       }
-      if(await rpc(getClient,'crm_chat_eligible',{p_org:c.org,p_id:row.id})!==true) {
+      if(await rpc(getClient,campaign?'crm_campaign_eligible':'crm_chat_eligible',campaign
+        ? {p_org:c.org,p_message:row.id}:{p_org:c.org,p_id:row.id})!==true) {
         await finish(row,'cancelled','customer_or_consent_changed'); return
       }
       let message

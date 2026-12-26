@@ -61,6 +61,11 @@ try {
   console.log('PASS: '+backend.result.result.value)
   for (const width of [1280,390]) {
     await call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
+    for(const mode of ['dark','light']) {
+      const activity=await call('Runtime.evaluate',{expression:`import('/hook-test.js').then(m=>m.runActivity('${mode}'))`,awaitPromise:true,returnByValue:true})
+      if(activity.error||activity.result?.exceptionDetails)throw new Error(JSON.stringify(activity))
+      console.log(`PASS: ${mode} ${width}px: `+activity.result.result.value)
+    }
     const layout=await call('Runtime.evaluate',{expression:"import('/hook-test.js').then(m=>m.runLayout())",awaitPromise:true,returnByValue:true})
     if(layout.error||layout.result?.exceptionDetails)throw new Error(JSON.stringify(layout))
     console.log('PASS: '+layout.result.result.value)
@@ -76,7 +81,7 @@ try {
     if(finish.error||finish.result?.exceptionDetails)throw new Error(JSON.stringify(finish))
     console.log('PASS: '+preview.result.result.value+'; sign out and CRM close verified')
   }
-  console.log(`${results.length+3} real-browser checks passed. Disposable profile: ${profile}`)
+  console.log(`${results.length+7} real-browser checks plus four previews passed. Disposable profile: ${profile}`)
 } finally {
   socket?.close()
   child.kill()

@@ -9,6 +9,7 @@ function fixture(options = {}) {
   const sends = []
   const store = {
     async expire() {},
+    async recordRoute(){if(options.routeError)throw new Error('Route unavailable');row.routeSaved=true},
     async claim() {
       if (row.status !== 'pending' || row.attempts !== 0) return null
       row.status = 'processing'; row.attempts = 1
@@ -31,6 +32,13 @@ test('worker disabled by default; incomplete live configuration cannot enable se
     TWILIO_PHONE_NUMBER: config.from, TWILIO_ACCOUNT_SID: `AC${'a'.repeat(32)}`, TWILIO_AUTH_TOKEN: 'fixture' }
   assert.deepEqual(readWorkerConfig(env), config)
   assert.throws(() => readWorkerConfig({ ...env, RECEIPT_TEST_NUMBER: '7025551234' }))
+})
+
+test('receipt activity requires durable routing before transport and never retries failed routing claims',async()=>{
+  const good=fixture({config:{...config,recordActivity:true}});await good.make().tick()
+  assert.equal(good.row.routeSaved,true);assert.equal(good.sends.length,1)
+  const bad=fixture({config:{...config,recordActivity:true},routeError:true})
+  await bad.make().tick();await bad.make().tick();assert.equal(bad.sends.length,0);assert.equal(bad.row.status,'processing')
 })
 
 test('live config requires independent send and queue gates, supports a restricted pilot', () => {

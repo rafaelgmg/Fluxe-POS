@@ -9,9 +9,43 @@ import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
 import {queueChatMessage} from '../src/services/crmMessaging'
 import CRMPanel from '../src/components/CRMPanel'
+import ServerCampaignSMS from '../src/components/ServerCampaignSMS'
 const check=(v,m)=>{if(!v)throw new Error(m)}
 const settle=()=>new Promise(r=>setTimeout(r,30))
 const conversationId='11111111-1111-4111-8111-111111111111'
+export async function runActivity(mode='dark'){
+ localStorage.setItem('fluxe-theme-v1',mode)
+ const originalFetch=window.fetch,originalBackend=window.receiptBackend
+ localStorage.setItem('fluxe-client-config-v1',JSON.stringify({supabaseUrl:'https://fixture.invalid',supabaseAnonKey:'public',machineEmail:'machine@fixture.invalid'}))
+ window.fetch=async()=>({ok:true,json:async()=>({access_token:'activity-admin',expires_in:3600,user:{app_metadata:{backend_role:'admin',crm_admin:true}}})})
+ await signInCRMAdmin('admin@fixture.invalid','fixture')
+ const host=document.body.appendChild(document.createElement('div')),root=createRoot(host)
+ const customer={id:'fixture',supabaseId:conversationId,firstName:'Alice',phone:'7025550002',smsConsentStatus:'opted_in'}
+ const clicks=async label=>{const b=[...host.querySelectorAll('button')].find(b=>b.textContent.includes(label));check(b&&!b.disabled,'Missing enabled '+label);flushSync(()=>b.click());await settle()}
+ let posts=[],read=[]
+ try{
+  window.receiptBackend=async(path,options={})=>{
+   if(options.method==='POST'){posts.push(JSON.parse(options.body));if(posts.length===1)throw Error('Response lost');return {ok:true,json:async()=>({id:posts[0].id})}}
+   return {ok:true,json:async()=>path.endsWith('/config')?{enabled:true,sendingEnabled:true,workerEnabled:true,testOnly:true}:{items:[],nextCursor:null}}
+  }
+  flushSync(()=>root.render(<ThemeProvider><ServerCampaignSMS customers={[customer]} initialSelected={['fixture']} initialMessage="Hello"/></ThemeProvider>));await settle()
+  check(getComputedStyle(host.querySelector('.crm-server-campaigns')).backgroundColor===(mode==='dark'?'rgb(13, 21, 38)':'rgb(255, 255, 255)'),'Campaign theme mismatch')
+  check(host.querySelector('.crm-server-campaigns').scrollWidth<=innerWidth,'Campaign horizontal overflow')
+  const input=host.querySelector('input')
+  const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set
+  flushSync(()=>{setter.call(input,'Fixture campaign');input.dispatchEvent(new Event('input',{bubbles:true}))});await settle()
+  await clicks('Confirm queue now');check(host.textContent.includes('Response lost'),'Unknown result not shown')
+  await clicks('Check / retry');check(posts.length===2&&posts[0].id===posts[1].id,'Retry changed campaign key')
+  check(host.textContent.includes('Saved on server'),'Campaign save not displayed')
+  flushSync(()=>root.render(<ThemeProvider><CRMConversation customer={customer} onMarkRead={async ids=>{read=ids}}
+   onGetSMSHistory={async()=>({items:[{id:'a',eventId:conversationId,createdAt:'2026-12-06T10:00:00Z',body:'Incoming',direction:'inbound',status:'received'},
+    {id:'b',createdAt:'2026-12-06T11:00:00Z',body:'Receipt',origin:'receipt',author_name:'Test Admin',direction:'outbound',status:'sent'}],nextCursor:null})}/></ThemeProvider>));await settle()
+  check(host.textContent.includes('Test Admin'),'Author not displayed');await clicks('Mark loaded messages read')
+  check(read.length===1&&read[0]===conversationId,'Read tracking used message instead of event IDs')
+  check([...host.querySelectorAll('button')].find(b=>b.textContent.includes('Mark loaded')).disabled,'Read action not acknowledged')
+  return 'campaign lost-response idempotency, server persistence notice, author labels and explicit per-actor read interaction'
+ }finally{root.unmount();host.remove();window.fetch=originalFetch;window.receiptBackend=originalBackend;clearCRMAdminSession()}
+}
 function inboxBackend(customer,history) {
  return async path=>({ok:true,json:async()=>path.includes('/messages?')?
   {items:(await history(customer)).map(m=>({id:m.id,occurred_at:m.createdAt,message:{...m,created_at:m.createdAt}})),nextCursor:null}:

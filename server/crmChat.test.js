@@ -73,15 +73,15 @@ function fixture(options={}) {
       if(!filters.some(([k])=>k==='expired') && filters.every(([k,v])=>row[k]===v))Object.assign(row,patch)
       return {error:null}
     }}},rpc(name,args){return {async abortSignal(){
-      if(name==='crm_chat_claim') {
+      if(name==='crm_chat_claim'||name==='crm_campaign_claim') {
         if(row.status!=='queued' || row.attempts!==0)return {data:[]}
-        row.status='processing';row.attempts=1;return {data:[{...row}]}
+        row.status='processing';row.attempts=1;return {data:name==='crm_campaign_claim'?{...row}:[{...row}]}
       }
-      if(name==='crm_chat_eligible')return {data:options.eligible!==false}
+      if(name==='crm_chat_eligible'||name==='crm_campaign_eligible')return {data:options.eligible!==false}
       if(options.persistenceFailure)return {error:{code:'offline'}}
       row.status=args.p_status;row.twilio_message_sid=args.p_sid;return {data:{id}}
     }}}}
-  const make=()=>createWorker({getClient:()=>client,c,log:{warn(){}},send:async payload=>{
+  const make=()=>createWorker({getClient:()=>client,c,campaign:options.campaign===true,log:{warn(){}},send:async payload=>{
     sends++;assert.equal(payload.to,c.testNumber);assert.equal(payload.statusCallback,`${c.statusUrl}?id=${id}`)
     if(options.error)throw options.error
     return options.reply || {sid,status:'queued'}
@@ -114,4 +114,9 @@ test('worker revalidates consent; rejection fails and ambiguous outcomes never r
   for(const [opts,status] of [[{error:{status:400}},'failed'],[{error:{status:503}},'uncertain'],[{error:{status:408}},'uncertain'],[{reply:{}},'uncertain'],[{persistenceFailure:true},'processing']]) {
     const f=fixture(opts);await f.make().tick();await f.make().tick();assert.equal(f.count(),1);assert.equal(f.row.status,status)
   }
+})
+test('campaign transport uses its claim and eligibility gate; unknown provider outcomes are never retried',async()=>{
+  const denied=fixture({campaign:true,eligible:false});await denied.make().tick();assert.equal(denied.count(),0)
+  const unknown=fixture({campaign:true,error:{status:503}});await unknown.make().tick();await unknown.make().tick()
+  assert.equal(unknown.count(),1);assert.equal(unknown.row.status,'uncertain')
 })

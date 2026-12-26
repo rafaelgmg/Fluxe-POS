@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { fetchConversations, fetchConversationHistory, conversationCustomer, sameSMSPhone } from '../services/crmConversations'
+import { fetchConversations, fetchConversationHistory, markConversationRead, conversationCustomer, sameSMSPhone } from '../services/crmConversations'
 import { getCRMAdminToken } from '../services/crmAdminSession'
 import CRMConversation from './CRMConversation'
 
@@ -59,6 +59,7 @@ function InboxSession({customers,initialCustomer,onProfile,onSendSMS,onUpdateSms
   const conversation=conversations.find(c=>c.id===selected)
   const customer=conversation?conversationCustomer(conversation,customers):customers.find(c=>c.id===draft?.id)||draft
   const history=useCallback((_customer,options)=>conversation?fetchConversationHistory(conversation.id,options?.before):emptyHistory(),[conversation?.id])
+  const markRead=useCallback(async ids=>{await markConversationRead(conversation.id,ids);void refresh.current?.()},[conversation?.id])
   const entries=useMemo(()=>conversations.map(c=>({conversation:c,customer:conversationCustomer(c,customers)})),[conversations,customers])
   const match=c=>`${c.firstName} ${c.lastName} ${c.phone}`.toLowerCase().includes(search.toLowerCase()) ||
     (search.replace(/\D/g,'').length>0&&(c.phone||'').replace(/\D/g,'').includes(search.replace(/\D/g,'')))
@@ -82,16 +83,18 @@ function InboxSession({customers,initialCustomer,onProfile,onSendSMS,onUpdateSms
         return <button key={conv?.id||c.id} className={`crm-conversation-item ${(conv?conv.id===selected:c.id===draft?.id)?'selected':''}`} onClick={()=>{setSelected(conv?.id||null);setDraft(conv?null:c);setCreate(false);setInfo(false)}}>
           <span className="crm-avatar">{c.firstName?.[0]}{c.lastName?.[0]}</span><span className="crm-grow"><strong>{c.firstName} {c.lastName}</strong>
           {conv&&<small>{conv.remote_phone} · {conv.channel.toUpperCase()}</small>}<small>{last?.body||'Start a conversation'}</small></span>
+          {conv?.unread_count>0&&<span aria-label={`${conv.unread_count} unread messages`}>{conv.unread_count} unread</span>}
           {last&&<time>{new Date(last.created_at).toLocaleDateString([],{month:'short',day:'numeric'})}</time>}</button>
       })}
       {!list.length&&<p className="crm-empty">{create?'No matching customers.':'No matching conversations loaded. Refresh or load older conversations.'}</p>}
       {cursor&&!create&&<button disabled={busy} onClick={older}>{busy?'Loading…':'Load older conversations'}</button>}</div>
-      <small className="crm-notice">Newest conversations first. Search covers loaded conversations. Read/unread tracking is not enabled.</small>
+      <small className="crm-notice">Newest conversations first. Search covers loaded conversations. {conversations.some(c=>c.read_tracking)?'Unread counts are personal to your administrator account.':'Read/unread tracking is not enabled.'}</small>
     </aside>
     <main className="crm-chat-main">{customer?<><nav className="crm-chat-nav"><button onClick={()=>{setSelected(null);setDraft(null);setInfo(false)}}>← Conversations</button>
       {known&&<button onClick={()=>setInfo(!info)}>{info?'Hide details':'Customer details'}</button>}</nav>
       <CRMConversation key={conversation?.id||`draft:${customer.id}`} customer={conversation?{...customer,phone:conversation.remote_phone}:customer}
         onGetSMSHistory={history} onSendSMS={replyAllowed&&onSendSMS?send:null}
+        onMarkRead={conversation?.read_tracking?markRead:undefined}
         messagingNotice={notice} onProfile={known?()=>onProfile(customer):undefined}
         onUpdateSmsConsent={known&&onUpdateSmsConsent?(_customer,status)=>onUpdateSmsConsent(customer,status):undefined}/>
       {draft&&<p className="crm-notice">Choose an existing conversation from the list to read its history. New messages appear after association.</p>}

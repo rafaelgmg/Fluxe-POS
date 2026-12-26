@@ -1,4 +1,10 @@
 .crm-inbox,.crm-conversation,.crm-admin-access,.crm-section-nav{color:var(--c-text);background:var(--c-bg-panel);font-family:inherit;font-size:13px}
+.crm-server-campaigns{padding:16px;overflow:auto;flex:1;min-height:0;background:var(--c-bg-panel);color:var(--c-text)}
+.crm-server-campaigns fieldset{border:0;padding:0;display:grid;gap:10px;margin:12px 0;min-width:0}
+.crm-server-campaigns label{display:grid;gap:5px}.crm-server-campaigns input,.crm-server-campaigns textarea,.crm-server-campaigns select,.crm-server-campaigns button{font:inherit;color:var(--c-text);background:var(--c-bg-card);border:1px solid var(--c-border);border-radius:6px;padding:8px;min-width:0;max-width:100%;box-sizing:border-box}
+.crm-server-campaigns button{cursor:pointer;margin:8px 0}.crm-server-campaigns button:disabled{opacity:.5;cursor:not-allowed}
+.crm-campaign-recipients{max-height:220px;overflow:auto}.crm-campaign-recipients label{display:flex;align-items:center;gap:8px}
+.crm-server-campaigns article{padding:10px 0;border-bottom:1px solid var(--c-border)}
 .crm-inbox button,.crm-conversation button,.crm-admin-access button,.crm-section-nav button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--c-border);border-radius:8px;padding:8px 11px;background:var(--c-bg-card);color:var(--c-text);cursor:pointer;font:inherit}
 .crm-inbox button:hover,.crm-conversation button:hover,.crm-section-nav button[aria-pressed=true]{background:var(--c-bg-active)}
 .crm-inbox button:disabled,.crm-conversation button:disabled{opacity:.45;cursor:not-allowed}

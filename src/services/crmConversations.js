@@ -22,6 +22,13 @@ async function page(path,before) {
   return result
 }
 export const fetchConversations=before=>page('/api/crm/conversations',before)
+export async function markConversationRead(id,eventIds) {
+  const token=getCRMAdminToken()
+  if(!token||!UUID.test(id||'')) throw new Error('Messaging session required')
+  const response=await backendFetch(`/api/crm/conversations/${id}/read`,{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({eventIds}),signal:AbortSignal.timeout(10000)})
+  if(getCRMAdminToken()!==token||!response.ok) throw new Error('Unable to save read status. Try again.')
+}
 export async function fetchConversationHistory(id,before) {
   if(!UUID.test(id || '')) throw new Error('Invalid conversation ID')
   const result=await page(`/api/crm/conversations/${id}/messages`,before)

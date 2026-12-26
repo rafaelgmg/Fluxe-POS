@@ -6,6 +6,7 @@ import { getCustomerAppointments, upsertAppointment, deleteAppointment } from '.
 import { writeCustomerToSupabase } from '../services/supabaseCRM'
 import { isSupabaseConfigured } from '../services/supabaseRead'
 import CampaignSMS              from './CampaignSMS'
+import CRMAdminAccess from './CRMAdminAccess'
 import CampaignEmail             from './CampaignEmail'
 import DripCampaigns             from './DripCampaigns'
 import SmsAutomationTemplates    from './SmsAutomationTemplates'
@@ -1106,6 +1107,7 @@ export default function CustomersAdmin({ customers = [], onAddCustomer, onPatchC
       </div>
 
       {/* ── Campaign Tabs ── */}
+      <CRMAdminAccess/>
       {activeTab === 'sms' && (
         <CampaignSMS
           key={campaignKey}

@@ -1,0 +1,95 @@
+CRM activity and server campaigns - local implementation, NOT applied to production
+
+Order and scope
+1. Confirm a current backup and capture production function definitions/ACLs.
+   Run verify_crm_activity_prerequisites.sql (read only). Review all results.
+   Dependencies: existing stage1/admin-only, conversation foundation/backend,
+   existing receipt queue/delivery. Do not rerun those historical migrations.
+2. With approval and a quiet window, apply migration_crm_conversation_activity.sql.
+   This adds receipt routing evidence and per-actor reads, service-only RPCs,
+   and replaces only the conversation-reference validation trigger function.
+   Existing customer/sales/message policies and source rows are not changed.
+3. Apply migration_crm_server_campaigns.sql. Adds campaigns and recipients and
+   service-only functions. No legacy campaigns are imported or released.
+4. Run verify_crm_activity.sql. Four table rows and eleven function rows must
+   have all booleans true. New table counts are zero before activation.
+5. Deploy reviewed backend/frontend only with authorization. New flags default
+   false; older history RPCs and current receipt transport remain available.
+   The new campaign UI replaces browser dispatch and shows disabled until enabled.
+6. Enable CRM_CONVERSATION_ACTIVITY_ENABLED=true with CRM_CONVERSATIONS_ENABLED=true.
+   Verify history, names, two independent administrator unread counts, pagination,
+   logout/session expiry. Mark loaded messages read is explicit, never a customer
+   read receipt. Each action marks up to 100 loaded incoming events.
+7. Enable CRM_RECEIPT_ACTIVITY_ENABLED=true, retaining the existing receipt test
+   restriction. A newly explicitly released receipt stores its actual account,
+   sender and recipient BEFORE transport, then joins the conversation. Route-save
+   failure prevents sending; interrupted processing is never automatically retried.
+8. Enable CRM_SERVER_CAMPAIGNS_ENABLED=true while CRM_CAMPAIGN_WORKER_ENABLED=false.
+   Retain CRM_CHAT_TEST_NUMBER and existing chat sending gates. Create a single
+   explicitly scheduled test campaign. Reload UI and verify durable history.
+   Test cancellation while worker remains paused. No broad customer campaigns.
+9. Only with separate approval, enable CRM_CAMPAIGN_WORKER_ENABLED=true for one
+   test-number campaign; validate received message, provider callback, conversation
+   label, author and status. No automated real SMS is run by local test suites.
+
+Behavior and limits
+- New one-off campaigns: up to 500 synchronized opted-in customers, unique phones,
+  maximum 1560 template characters plus STOP footer, resolved body <=1600.
+  Supported placeholders: first_name, store_name (organization name), seller_name
+  (our team). Recipient phone/body and sender account/number are snapshotted.
+- Schedule UI explicitly names browser timezone; stored time is UTC. Changes in
+  browser timezone do not change stored jobs. Worker is one recipient per 5 seconds
+  per replica, atomic database claim. Chat's per-recipient 20/24h limit is reused.
+- Consent, actor enrollment, current phone, cancellation and test restriction are
+  checked at dispatch. Skipped/rate-limited recipients are not retried automatically.
+- Campaign status dispatched means every recipient was considered, NOT delivered.
+  Individual outcomes come from customer_messages, including uncertain results.
+  Cancellation cannot recall a request already in transport. Re-enabling a paused
+  worker processes overdue schedules: inspect/cancel them before activation.
+- Receipts use original message_body/status. 'sent' is delivery unconfirmed; no new
+  receipt delivery callback is claimed. Historical receipts without recorded sender
+  evidence remain unassociated; do not invent routing or resend for backfill.
+- Campaign transport reuses origin=chat in customer_messages for existing signed
+  status callbacks; campaign recipient linkage supplies origin=campaign in the
+  unified Inbox response. Direct legacy customer history may still label it chat.
+- Legacy local history stays visible, not executable through the new campaign UI.
+  Existing Drip/birthday/Auto-SMS/email systems are NOT migrated or enabled here.
+  Recurring automation and import of existing local schedules require a separate
+  reviewed migration. Do not run legacy and new jobs for the same audience/time.
+- Administrator labels use public.users linked by auth_user_id in the same org.
+  Missing employee link displays Administrator + short account ID, never email.
+- Unread counts are per administrator and based on inbound events. No assignment,
+  SLA tracking or automatic read-on-scroll is introduced.
+
+Rollback (operational, data-preserving)
+1. Disable CRM_CAMPAIGN_WORKER_ENABLED first and deploy/restart. Allow any in-flight
+   call to finish; inspect processing/uncertain messages, never blanket retry them.
+2. Disable CRM_SERVER_CAMPAIGNS_ENABLED, CRM_RECEIPT_ACTIVITY_ENABLED and
+   CRM_CONVERSATION_ACTIVITY_ENABLED. Keep original conversation/chat flags as they
+   were. New records remain intact, older RPCs display the prior chat history.
+3. Roll back application commit only if needed. Do not DROP new tables/functions,
+   source messages or events; do not restore the old trigger once receipt events
+   exist. Additive schema can safely remain with flags off. Old chat transport
+   cannot claim campaign messages because they are atomically created processing,
+   attempts=1; campaign recipient jobs are not part of the old chat queue.
+4. Database snapshot restore is disaster recovery, not routine rollback: it can
+   remove sales recorded after the backup. Plan recovery separately if necessary.
+
+Local validation
+npm.cmd test --prefix server
+node tests/crmActivity.database.mjs
+node tests/crmConversationBackend.database.mjs
+node --test tests/crmConversationsUI.test.mjs tests/crmAdminSession.test.mjs tests/crmHistory.test.mjs tests/crmAvailability.test.mjs
+node tests/run-crm-chat-browser.mjs
+npm.cmd run build
+Database tests require the existing offline PGlite installation in artifacts/crm-db-offline.
+
+Files changed for this increment (older uncommitted audit files are not part of it)
+Database: migration_crm_conversation_activity.sql, migration_crm_server_campaigns.sql,
+verify_crm_activity_prerequisites.sql, verify_crm_activity.sql, this runbook.
+Backend: server/crmCampaigns.js, crmChat.js, crmConversations.js, receiptWorker.js,
+server.js, security.js, package.json.
+Frontend: src/components/ServerCampaignSMS.jsx, CampaignSMS.jsx, CustomersAdmin.jsx,
+CRMInbox.jsx, CRMConversation.jsx, crmMessaging.css; src/services/crmConversations.js.
+Tests: server/crmCampaigns.test.js, crmChat.test.js, receiptWorker.test.js;
+tests/crmActivity.database.mjs, crmChat.integration.jsx, run-crm-chat-browser.mjs.

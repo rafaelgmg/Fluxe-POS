@@ -1,6 +1,7 @@
 import { backendFetch } from '../services/backendApi'
 import { useState, useMemo, useCallback, useEffect } from 'react'
 import { loadCampaigns, saveCampaign, deleteCampaign, updateCampaign } from '../utils/campaignStorage'
+import ServerCampaignSMS from './ServerCampaignSMS'
 
 
 const STORE_NAME = 'Perfume Passage'
@@ -997,7 +998,12 @@ function CampaignHistory({ onClose, onReuse }) {
 
 // ── Main export ───────────────────────────────────────────────────────────────
 
-export default function CampaignSMS({ customers = [], posSession = null, initialSelected = null, initialStep = 1, initialMessage = null }) {
+export default function CampaignSMS(props) {
+  return <ServerCampaignSMS {...props} templates={TEMPLATES} legacyHistory={<ul>{loadCampaigns().map(c=><li key={c.id}>
+    {c.name} · {c.status} · {c.createdAt ? new Date(c.createdAt).toLocaleString() : ''}
+  </li>)}</ul>}/>
+}
+function LegacyCampaignSMS({ customers = [], posSession = null, initialSelected = null, initialStep = 1, initialMessage = null }) {
   const [view,       setView]       = useState('wizard')  // 'wizard' | 'history'
   const [step,       setStep]       = useState(initialStep)
   const [selected,   setSelected]   = useState(() => initialSelected ? new Set(initialSelected) : new Set())

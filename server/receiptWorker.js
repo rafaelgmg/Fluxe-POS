@@ -40,6 +40,12 @@ function createReceiptWorkerStore(getClient) {
     return data
   }
   return {
+    async recordRoute(config,row) {
+      const {data,error}=await getClient().rpc('crm_receipt_record_route',{
+        p_org:config.orgId,p_receipt:row.id,p_account:config.account,p_from:config.from,
+      }).abortSignal(AbortSignal.timeout(10000))
+      if(error||data!==true) throw new Error('Receipt routing unavailable')
+    },
     release: config => {
       if (config.mode === 'live' || !config.requestId || !config.recipient) throw new Error('Exact test request required')
       return one(scope(getClient().from('receipt_queue').update({ status: 'pending', last_error_code: null }), config)
@@ -110,6 +116,8 @@ function createReceiptWorker({ config, store, send, log = console }) {
         return
       }
       let patch
+      // Persist exact routing before transport. Never guess routes for old receipts.
+      if(config.recordActivity) await store.recordRoute(config,row)
       try {
         const message = await send({ to: row.recipient, from: config.from, body: row.message_body })
         if (!/^SM[0-9a-f]{32}$/i.test(message?.sid || '')) throw new Error('Missing provider confirmation')
@@ -147,6 +155,9 @@ function startReceiptWorker(env, getClient) {
     return () => {}
   }
   if (!config) { console.info('[ReceiptWorker] Disabled'); return () => {} }
+  if(env.CRM_RECEIPT_ACTIVITY_ENABLED==='true') {
+    config={...config,recordActivity:true,account:env.TWILIO_ACCOUNT_SID}
+  }
   console.info('[ReceiptWorker] Enabled', { mode: config.mode || 'test', restrictedRecipient: !!config.recipient })
   const client = require('twilio')(env.TWILIO_ACCOUNT_SID, env.TWILIO_AUTH_TOKEN, { autoRetry: false, timeout: 30_000 })
   return createReceiptWorker({ config, store: createReceiptWorkerStore(getClient),

@@ -102,15 +102,26 @@ app.use('/api', (req, res, next) => {
 })
 
 const crmChat = require('./crmChat')
+const crmCampaigns = require('./crmCampaigns')
+const campaignHandlers=crmCampaigns.createCampaigns({getClient:sbClient.getClient,
+  getConfig:()=>crmChat.config(process.env),isEnabled:()=>process.env.CRM_SERVER_CAMPAIGNS_ENABLED==='true',
+  workerEnabled:()=>process.env.CRM_CAMPAIGN_WORKER_ENABLED==='true'})
+app.get('/api/crm/campaigns/config',campaignHandlers.config)
+app.get('/api/crm/campaigns',campaignHandlers.list)
+app.post('/api/crm/campaigns',campaignHandlers.create)
+app.post('/api/crm/campaigns/:id/cancel',campaignHandlers.cancel)
 const crmConversations = require('./crmConversations').createConversations({
   getClient: sbClient.getClient, getConfig: () => crmChat.config(process.env),
   isEnabled: () => process.env.CRM_CONVERSATIONS_ENABLED === 'true',
+  activityEnabled: () => process.env.CRM_CONVERSATION_ACTIVITY_ENABLED === 'true',
+  campaignsEnabled: () => process.env.CRM_SERVER_CAMPAIGNS_ENABLED === 'true',
 })
 const crmHandlers = crmChat.createHandlers({ getClient: sbClient.getClient,
   getConfig: () => crmChat.config(process.env), validateRequest: require('twilio').validateRequest,
   associateMessage: crmConversations.associate })
 app.get('/api/crm/conversations', crmConversations.list)
 app.get('/api/crm/conversations/:id/messages', crmConversations.history)
+app.post('/api/crm/conversations/:id/read', crmConversations.markRead)
 app.get('/api/crm/config', crmHandlers.capabilities)
 app.post('/api/crm/messages', crmHandlers.enqueue)
 app.get('/api/crm/requests/:key', crmHandlers.requestStatus)
@@ -565,4 +576,5 @@ app.listen(PORT, HOST, () => {
   require('./receiptWorker').startReceiptWorker(process.env, sbClient.getClient)
   crmChat.startWorker(process.env, sbClient.getClient)
   crmConversations.start()
+  crmCampaigns.startWorker(process.env,sbClient.getClient)
 })
